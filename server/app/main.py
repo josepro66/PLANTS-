@@ -218,25 +218,16 @@ async def bucle_vision() -> None:
             analisis = await asyncio.to_thread(sistema.analizador.analizar, roi)
             sistema.ultimo_analisis = analisis
 
-            # --- 3. Frame anotado para el dashboard ---
-            anotado = await asyncio.to_thread(
-                sistema.analizador.anotar, roi, analisis
-            )
-            await asyncio.to_thread(CapturaCamara.guardar, frame, FRAME_CRUDO)
-            await asyncio.to_thread(CapturaCamara.guardar, anotado, FRAME_ANOTADO)
-
-            # --- 4. Decision agronomica ---
+            # --- 3. Decision agronomica y envio de consignas ---
+            # Va ANTES de guardar imagenes a proposito: gobernar el clima es
+            # critico y no puede depender de que se escriba un JPEG de
+            # previsualizacion en el disco.
             telemetria = sistema.transporte.ultima_telemetria
             decision = sistema.agronomo.decidir(analisis, telemetria)
             sistema.ultima_decision = decision.to_dict()
             sistema.registrar_alertas(decision.alertas)
 
-            await asyncio.to_thread(
-                sistema.historico.guardar_analisis,
-                analisis, decision.fase.value, FRAME_ANOTADO.name,
-            )
-
-            # --- 5. Envio de consignas (solo en automatico) ---
+            # --- 4. Envio de consignas (solo en automatico) ---
             if sistema.control_automatico:
                 ok = await asyncio.to_thread(
                     sistema.transporte.enviar_comando, decision.comando
@@ -249,6 +240,23 @@ async def bucle_vision() -> None:
                     )])
                 elif decision.cambio_de_fase:
                     log.info("Nueva fase del cultivo: %s", decision.fase.value)
+
+            # --- 5. Persistencia y frame anotado (mejor esfuerzo) ---
+            # Aislado en su propio try: un disco lleno o un fallo de codec
+            # degrada el dashboard, pero jamas detiene el control ambiental.
+            try:
+                anotado = await asyncio.to_thread(
+                    sistema.analizador.anotar, roi, analisis
+                )
+                await asyncio.to_thread(CapturaCamara.guardar, frame, FRAME_CRUDO)
+                await asyncio.to_thread(CapturaCamara.guardar, anotado, FRAME_ANOTADO)
+                await asyncio.to_thread(
+                    sistema.historico.guardar_analisis,
+                    analisis, decision.fase.value, FRAME_ANOTADO.name,
+                )
+            except Exception:  # noqa: BLE001
+                log.exception("No se pudo guardar el frame o el analisis "
+                              "(el control ambiental sigue activo)")
 
             await sistema.ws.difundir(sistema.estado_completo())
 

@@ -102,12 +102,21 @@ class CapturaCamara:
     # -- Utilidades -------------------------------------------------------
     @staticmethod
     def guardar(frame: np.ndarray, destino: Path, calidad: int = 85) -> Path:
-        """Guarda un frame como JPEG, creando el directorio si hace falta."""
+        """
+        Guarda un frame como JPEG de forma atomica.
+
+        Se codifica en memoria con `imencode` y se vuelcan los bytes al fichero
+        temporal, en vez de dejar que `imwrite` deduzca el formato: el temporal
+        acaba en `.tmp` y OpenCV no sabria que codec usar con esa extension.
+        El renombrado final es atomico, asi que el servidor web nunca sirve un
+        JPEG a medio escribir.
+        """
         destino.parent.mkdir(parents=True, exist_ok=True)
-        # Escritura atomica: se escribe a .tmp y se renombra, para que el
-        # servidor web nunca sirva un fichero a medio escribir.
+        ok, buffer = cv2.imencode(".jpg", frame, [cv2.IMWRITE_JPEG_QUALITY, calidad])
+        if not ok:
+            raise CapturaError(f"No se pudo codificar el frame para {destino}")
         temporal = destino.with_suffix(destino.suffix + ".tmp")
-        cv2.imwrite(str(temporal), frame, [cv2.IMWRITE_JPEG_QUALITY, calidad])
+        temporal.write_bytes(buffer.tobytes())
         temporal.replace(destino)
         return destino
 
