@@ -1,0 +1,228 @@
+<!DOCTYPE html>
+<html lang="es" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Germinador de Precision · {{ device_id }}</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+  <style>
+    :root { color-scheme: dark; }
+    body { background:#0b1220; }
+    /* Punto de estado con halo pulsante: se ve el enlace de un vistazo */
+    .latido { position:relative; }
+    .latido::after {
+      content:''; position:absolute; inset:-4px; border-radius:9999px;
+      border:2px solid currentColor; opacity:.35;
+      animation:pulso 2s ease-out infinite;
+    }
+    @keyframes pulso { 0%{transform:scale(.8);opacity:.6} 100%{transform:scale(1.6);opacity:0} }
+    .tarjeta { background:#111b2e; border:1px solid #1e2d47; }
+    input[type=range]{ accent-color:#38bdf8; }
+  </style>
+</head>
+<body class="text-slate-200 min-h-screen">
+
+<!-- ===================== CABECERA ===================== -->
+<header class="border-b border-slate-800 bg-[#0d1526] sticky top-0 z-20">
+  <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between flex-wrap gap-3">
+    <div class="flex items-center gap-3">
+      <span class="text-2xl">🌱</span>
+      <div>
+        <h1 class="text-lg font-semibold text-white leading-tight">Germinador de Precision</h1>
+        <p class="text-xs text-slate-400">{{ device_id }} · vision artificial local</p>
+      </div>
+    </div>
+    <div class="flex items-center gap-4 text-sm">
+      <div class="flex items-center gap-2">
+        <span id="punto-enlace" class="latido w-2.5 h-2.5 rounded-full bg-slate-500 text-slate-500"></span>
+        <span id="texto-enlace" class="text-slate-400">conectando…</span>
+      </div>
+      <span id="chip-fase" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-700 text-slate-200">—</span>
+      <span id="chip-modo" class="px-3 py-1 rounded-full text-xs font-semibold bg-slate-700 text-slate-200">—</span>
+    </div>
+  </div>
+</header>
+
+<main class="max-w-7xl mx-auto px-4 py-5 space-y-5">
+
+  <!-- ===================== ALERTAS ===================== -->
+  <div id="zona-alertas" class="space-y-2"></div>
+
+  <!-- ===================== TARJETAS DE SENSORES ===================== -->
+  <section class="grid grid-cols-2 lg:grid-cols-5 gap-3">
+    <div class="tarjeta rounded-xl p-4">
+      <p class="text-xs text-slate-400 uppercase tracking-wide">Temp. aire</p>
+      <p class="text-3xl font-semibold text-white mt-1"><span id="v-temp-aire">--</span><span class="text-lg text-slate-400">°C</span></p>
+      <p class="text-xs text-slate-500 mt-1">BME280</p>
+    </div>
+    <div class="tarjeta rounded-xl p-4">
+      <p class="text-xs text-slate-400 uppercase tracking-wide">Humedad rel.</p>
+      <p class="text-3xl font-semibold text-white mt-1"><span id="v-humedad">--</span><span class="text-lg text-slate-400">%</span></p>
+      <p class="text-xs text-slate-500 mt-1">VPD <span id="v-vpd">--</span> kPa</p>
+    </div>
+    <div class="tarjeta rounded-xl p-4">
+      <p class="text-xs text-slate-400 uppercase tracking-wide">Temp. sustrato</p>
+      <p class="text-3xl font-semibold text-white mt-1"><span id="v-temp-sustrato">--</span><span class="text-lg text-slate-400">°C</span></p>
+      <p class="text-xs text-slate-500 mt-1">DS18B20 · consigna <span id="v-setpoint">--</span>°C</p>
+    </div>
+    <div class="tarjeta rounded-xl p-4">
+      <p class="text-xs text-slate-400 uppercase tracking-wide">Humedad suelo</p>
+      <p class="text-3xl font-semibold text-white mt-1"><span id="v-suelo">--</span><span class="text-lg text-slate-400">%</span></p>
+      <div class="w-full bg-slate-800 rounded-full h-1.5 mt-2">
+        <div id="barra-suelo" class="bg-sky-400 h-1.5 rounded-full transition-all" style="width:0%"></div>
+      </div>
+    </div>
+    <div class="tarjeta rounded-xl p-4">
+      <p class="text-xs text-slate-400 uppercase tracking-wide">Cobertura foliar</p>
+      <p class="text-3xl font-semibold text-emerald-400 mt-1"><span id="v-verde">--</span><span class="text-lg text-slate-400">%</span></p>
+      <p class="text-xs text-slate-500 mt-1"><span id="v-brotes">0</span> brotes detectados</p>
+    </div>
+  </section>
+
+  <div class="grid lg:grid-cols-3 gap-5">
+
+    <!-- ===================== VISION ===================== -->
+    <section class="lg:col-span-2 tarjeta rounded-xl p-4">
+      <div class="flex items-center justify-between mb-3">
+        <h2 class="font-semibold text-white">Vista cenital · detecciones</h2>
+        <div class="flex items-center gap-2">
+          <label class="text-xs text-slate-400 flex items-center gap-1.5">
+            <input type="checkbox" id="chk-anotado" checked class="accent-sky-400"> anotada
+          </label>
+          <button id="btn-analizar"
+                  class="text-xs bg-sky-600 hover:bg-sky-500 px-3 py-1.5 rounded-lg font-medium transition">
+            Analizar ahora
+          </button>
+        </div>
+      </div>
+      <div class="relative bg-black rounded-lg overflow-hidden aspect-video flex items-center justify-center">
+        <img id="frame" alt="Frame cenital del cultivo" class="max-h-full max-w-full object-contain">
+        <p id="sin-frame" class="absolute text-slate-500 text-sm">Esperando la primera captura…</p>
+      </div>
+      <div class="grid grid-cols-4 gap-3 mt-3 text-center text-xs">
+        <div><p class="text-slate-400">Germinacion</p><p id="v-germ" class="font-semibold text-slate-200 mt-0.5">—</p></div>
+        <div><p class="text-slate-400">Moho</p><p id="v-moho" class="font-semibold text-slate-200 mt-0.5">—</p></div>
+        <div><p class="text-slate-400">Motor IA</p><p id="v-motor" class="font-semibold text-slate-200 mt-0.5">—</p></div>
+        <div><p class="text-slate-400">Proceso</p><p id="v-ms" class="font-semibold text-slate-200 mt-0.5">—</p></div>
+      </div>
+    </section>
+
+    <!-- ===================== CONTROL MANUAL ===================== -->
+    <section class="tarjeta rounded-xl p-4 space-y-4">
+      <div class="flex items-center justify-between">
+        <h2 class="font-semibold text-white">Control</h2>
+        <label class="flex items-center gap-2 text-xs text-slate-400 cursor-pointer">
+          Automatico
+          <input type="checkbox" id="chk-auto" checked class="w-9 h-5 accent-emerald-500">
+        </label>
+      </div>
+      <p id="aviso-manual" class="hidden text-xs bg-amber-500/15 text-amber-300 border border-amber-500/30 rounded-lg p-2">
+        Control manual activo: la IA analiza y avisa, pero no envia consignas.
+      </p>
+
+      <!-- Ventilador -->
+      <div>
+        <div class="flex justify-between text-sm mb-1">
+          <span class="text-slate-300">Ventilador blower</span>
+          <span class="text-sky-400 font-medium"><span id="lbl-vent">0</span>%</span>
+        </div>
+        <input type="range" id="sld-vent" min="0" max="100" value="0" class="w-full">
+      </div>
+
+      <!-- Calefactor -->
+      <div>
+        <div class="flex justify-between text-sm mb-1">
+          <span class="text-slate-300">Calefactor sustrato</span>
+          <span class="text-orange-400 font-medium"><span id="lbl-heat">0</span>%</span>
+        </div>
+        <input type="range" id="sld-heat" min="0" max="90" value="0" class="w-full">
+        <p class="text-[11px] text-slate-500 mt-1">Tope 90%: el firmware corta a 32 °C pase lo que pase.</p>
+      </div>
+
+      <!-- Tira LED -->
+      <div>
+        <div class="flex justify-between text-sm mb-1">
+          <span class="text-slate-300">Tira LED de apoyo</span>
+          <span class="text-yellow-300 font-medium"><span id="lbl-led">0</span>%</span>
+        </div>
+        <input type="range" id="sld-led" min="0" max="100" value="0" class="w-full">
+      </div>
+
+      <!-- Consigna termica -->
+      <div>
+        <div class="flex justify-between text-sm mb-1">
+          <span class="text-slate-300">Consigna de sustrato</span>
+          <span class="text-emerald-400 font-medium"><span id="lbl-sp">25.0</span> °C</span>
+        </div>
+        <input type="range" id="sld-sp" min="15" max="30" step="0.5" value="25" class="w-full">
+      </div>
+
+      <!-- Lampara + riego -->
+      <div class="flex items-center justify-between pt-1 border-t border-slate-800">
+        <span class="text-sm text-slate-300">Lampara principal (AC)</span>
+        <button id="btn-luz"
+                class="px-4 py-1.5 rounded-lg text-xs font-semibold bg-slate-700 hover:bg-slate-600 transition">
+          APAGADA
+        </button>
+      </div>
+      <div class="flex gap-2">
+        <input type="number" id="in-riego" value="3000" min="100" max="15000" step="100"
+               class="w-24 bg-slate-800 border border-slate-700 rounded-lg px-2 py-1.5 text-sm">
+        <button id="btn-riego"
+                class="flex-1 bg-cyan-600 hover:bg-cyan-500 rounded-lg px-3 py-1.5 text-sm font-semibold transition">
+          💧 Pulso de riego (ms)
+        </button>
+      </div>
+      <button id="btn-paro"
+              class="w-full bg-red-700 hover:bg-red-600 rounded-lg px-3 py-2 text-sm font-bold transition">
+        ⏹ PARO DE EMERGENCIA
+      </button>
+
+      <!-- Estado de actuadores -->
+      <div class="pt-2 border-t border-slate-800 text-xs space-y-1.5">
+        <div class="flex justify-between"><span class="text-slate-400">Calefactor</span><span id="a-heat" class="text-slate-200">0%</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Ventilador</span><span id="a-vent" class="text-slate-200">0%</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Lampara</span><span id="a-luz" class="text-slate-200">OFF</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Bomba</span><span id="a-bomba" class="text-slate-200">parada</span></div>
+        <div class="flex justify-between"><span class="text-slate-400">Deposito</span><span id="a-dep" class="text-slate-200">—</span></div>
+      </div>
+    </section>
+  </div>
+
+  <!-- ===================== GRAFICAS ===================== -->
+  <section class="tarjeta rounded-xl p-4">
+    <div class="flex items-center justify-between mb-3 flex-wrap gap-2">
+      <h2 class="font-semibold text-white">Historico ambiental</h2>
+      <div class="flex gap-1 text-xs">
+        <button data-horas="6"  class="btn-rango px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">6 h</button>
+        <button data-horas="24" class="btn-rango px-3 py-1 rounded-lg bg-sky-600">24 h</button>
+        <button data-horas="72" class="btn-rango px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">3 d</button>
+        <button data-horas="168" class="btn-rango px-3 py-1 rounded-lg bg-slate-800 hover:bg-slate-700">7 d</button>
+      </div>
+    </div>
+    <div class="h-72"><canvas id="grafica-ambiente"></canvas></div>
+  </section>
+
+  <section class="tarjeta rounded-xl p-4">
+    <h2 class="font-semibold text-white mb-3">Curva de crecimiento y patologia</h2>
+    <div class="h-56"><canvas id="grafica-crecimiento"></canvas></div>
+  </section>
+
+  <!-- ===================== EVENTOS ===================== -->
+  <section class="tarjeta rounded-xl p-4">
+    <h2 class="font-semibold text-white mb-3">Bitacora del cultivo</h2>
+    <div id="bitacora" class="space-y-1.5 text-sm max-h-56 overflow-y-auto">
+      <p class="text-slate-500 text-xs">Sin eventos todavia.</p>
+    </div>
+  </section>
+
+  <footer class="text-center text-xs text-slate-600 py-4">
+    Servidor de IA local · sin dependencias en la nube ·
+    <span id="pie-uptime">0</span> s en marcha
+  </footer>
+</main>
+
+<script src="/static/app.js"></script>
+</body>
+</html>

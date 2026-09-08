@@ -1,0 +1,28 @@
+# --- Servidor web / API ---
+fastapi==0.115.6
+uvicorn[standard]==0.34.0
+jinja2==3.1.5
+pydantic==2.10.4
+pydantic-settings==2.7.1
+python-multipart==0.0.20
+
+# --- Vision artificial ---
+opencv-python-headless==4.10.0.84
+numpy==2.1.3
+Pillow==11.1.0
+
+# --- Comunicaciones ---
+httpx==0.28.1
+paho-mqtt==2.1.0
+
+# --- Utilidades ---
+python-dotenv==1.0.1
+
+# --- Opcional: detector por red neuronal (YOLOv8-nano) -----------------------
+# El pipeline funciona sin esto (fallback clasico HSV + morfologia). Instalar
+# solo si se dispone de GPU o de CPU holgada:
+#   pip install ultralytics==8.3.55
+# ultralytics==8.3.55
+
+# --- Desarrollo ---
+pytest==8.3.4
