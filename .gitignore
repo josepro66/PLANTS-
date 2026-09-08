@@ -1,0 +1,27 @@
+# --- Python ---
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+
+# --- Datos de ejecucion ---
+server/data/*.db
+server/data/capturas/
+server/.env
+*.log
+
+# --- Modelos de IA (pesados, se descargan aparte) ---
+*.pt
+*.onnx
+
+# --- PlatformIO ---
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# --- Editores / SO ---
+.vscode/
+.idea/
+.DS_Store
