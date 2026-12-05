@@ -19,6 +19,7 @@ object CallControl {
     @Suppress("DEPRECATION")
     fun reject(context: Context) {
         if (!usable(context)) return
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.P) return
         val ok = runCatching { context.getSystemService(TelecomManager::class.java)?.endCall() == true }.getOrDefault(false)
         if (!ok) WatchManager.log("No se pudo colgar la llamada")
     }
