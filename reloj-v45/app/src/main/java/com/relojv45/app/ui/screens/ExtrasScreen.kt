@@ -1174,6 +1174,13 @@ private fun ChineseSection(connected: Boolean) {
         }
         SwitchRow("Modo pregunta (el significado llega 1 min después)", quiz) { quiz = it; Prefs.chinoQuiz = it }
         SwitchRow("Pinyin con números (ni3 hao3)", nums) { nums = it; Prefs.chinoToneNumbers = it }
+        var hanzi by remember { mutableStateOf(Prefs.chinoHanziAvisos) }
+        SwitchRow("Caracteres chinos en los avisos", hanzi) { hanzi = it; Prefs.chinoHanziAvisos = it }
+        OutlinedButton(
+            onClick = { com.relojv45.app.service.Chinese.fontTest(); msg = "Mandé 3 avisos de prueba (Prueba 1, 2 y 3). Mira cuáles llegan y cómo se ven." },
+            enabled = connected,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("🔤 Probar qué letras muestra el reloj") }
         Hint("Si en el reloj ves cuadritos en vez de los acentos del pinyin, activa los números. Si los caracteres chinos salen como cuadritos, usa la esfera de abajo: ahí siempre se ven bien.")
 
         Text("Palabra del día en la esfera", fontWeight = FontWeight.SemiBold)

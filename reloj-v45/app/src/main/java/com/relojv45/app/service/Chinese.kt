@@ -49,16 +49,28 @@ object Chinese {
         val w = words[i]
         Prefs.chinoLastWord = i
         Prefs.chinoLast = System.currentTimeMillis()
+        val han = if (Prefs.chinoHanziAvisos) "${w.hanzi} " else ""
         if (Prefs.chinoQuiz) {
-            WatchManager.sendTextAsync("Chino 中文", "¿Qué significa?\n${w.hanzi}\n${pinyin(w)}")
+            WatchManager.sendTextAsync("Chino", "¿Qué significa? $han${pinyin(w)}")
             scope.launch {
                 delay(60_000)
-                WatchManager.sendTextAsync("Chino 中文", "${w.hanzi} (${pinyin(w)})\n= ${w.es}")
+                WatchManager.sendTextAsync("Chino", "$han${pinyin(w)} = ${w.es}")
             }
         } else {
-            WatchManager.sendTextAsync("Chino 中文", "${w.hanzi}\n${pinyin(w)}\n= ${w.es}")
+            WatchManager.sendTextAsync("Chino", "$han${pinyin(w)} = ${w.es}")
         }
         WatchManager.log("Chino: tarjeta ${w.hanzi} (${w.es})")
+    }
+
+    /** Manda 3 avisos de prueba para ver que letras muestra el reloj. */
+    fun fontTest() {
+        scope.launch {
+            WatchManager.sendTextAsync("Prueba 1", "Acentos: nǐ hǎo, xiè xie")
+            delay(6_000)
+            WatchManager.sendTextAsync("Prueba 2", "Numeros: ni3 hao3, xie4 xie5")
+            delay(6_000)
+            WatchManager.sendTextAsync("Prueba 3", "Chino: 你好 谢谢")
+        }
     }
 
     /** Marca la ultima palabra como sabida o no (repaso espaciado). */

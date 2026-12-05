@@ -237,4 +237,8 @@ object Prefs {
     /** Caja de repaso (0 = nueva/fallada ... 4 = dominada) de cada palabra. */
     fun chinoBox(i: Int): Int = sp.getInt("chino_caja_$i", 0)
     fun setChinoBox(i: Int, v: Int) = sp.edit().putInt("chino_caja_$i", v.coerceIn(0, 4)).apply()
+    /** Mandar los caracteres chinos en los avisos (si el reloj no tiene letra china, mejor no). */
+    var chinoHanziAvisos: Boolean
+        get() = sp.getBoolean("chino_hanzi_avisos", true)
+        set(v) = sp.edit().putBoolean("chino_hanzi_avisos", v).apply()
 }
