@@ -89,6 +89,7 @@ fun ExtrasScreen() {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         ScreenSection(connected)
         PhotoFaceSection(connected)
+        AlbumSection(connected)
         LabSection(connected)
         WatchCapabilitiesSection()
         SwitchesSection(connected)
@@ -553,8 +554,8 @@ private fun PhotoFaceSection(connected: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var photo by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
-    var pos by remember { mutableStateOf(com.relojv45.app.watch.WatchFace.TimePos.CENTRO) }
-    var color by remember { mutableIntStateOf(0xFFFFFF) }
+    var pos by remember { mutableStateOf(runCatching { com.relojv45.app.watch.WatchFace.TimePos.valueOf(Prefs.faceTimePos) }.getOrDefault(com.relojv45.app.watch.WatchFace.TimePos.CENTRO)) }
+    var color by remember { mutableIntStateOf(Prefs.faceTimeColor) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val crop = remember { CropState() }
@@ -592,13 +593,13 @@ private fun PhotoFaceSection(connected: Boolean) {
             Text("Posición de la hora", fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 com.relojv45.app.watch.WatchFace.TimePos.entries.forEach { p ->
-                    FilterChip(selected = pos == p, onClick = { pos = p }, label = { Text(p.label) })
+                    FilterChip(selected = pos == p, onClick = { pos = p; Prefs.faceTimePos = p.name }, label = { Text(p.label) })
                 }
             }
             Text("Color de la hora", fontWeight = FontWeight.SemiBold)
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
                 FACE_COLORS.forEach { (name, c) ->
-                    FilterChip(selected = color == c, onClick = { color = c }, label = { Text(name) })
+                    FilterChip(selected = color == c, onClick = { color = c; Prefs.faceTimeColor = c }, label = { Text(name) })
                 }
             }
             Hint("La posición y el color se aplican si tu reloj lo permite.")
@@ -630,6 +631,81 @@ private fun PhotoFaceSection(connected: Boolean) {
                 enabled = connected && !busy,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (busy) "Enviando…" else "Poner en el reloj") }
+            OutlinedButton(
+                onClick = {
+                    photo?.let { bmp ->
+                        scope.launch {
+                            com.relojv45.app.watch.Album.add(context, crop.crop(bmp))
+                            msg = "Guardada en el álbum ✓ (abajo, en \"Álbum de fotos\")"
+                        }
+                    }
+                },
+                enabled = !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("➕ Guardar en el álbum") }
+        }
+        if (msg.isNotEmpty()) Hint(msg)
+    }
+}
+
+private val ALBUM_EVERY = listOf("A mano" to 0, "30 min" to 30, "1 h" to 60, "3 h" to 180, "6 h" to 360, "1 día" to 1440)
+
+@Composable
+private fun AlbumSection(connected: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val photos by com.relojv45.app.watch.Album.photos.collectAsState()
+    var every by remember { mutableIntStateOf(Prefs.albumEveryMin) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    LaunchedEffect(Unit) { com.relojv45.app.watch.Album.refresh(context) }
+
+    Section("🎞 Álbum de fotos del reloj") {
+        Hint("Tu reloj guarda una sola foto a la vez, así que la app la va cambiando por ti. Recorta fotos arriba y pulsa \"Guardar en el álbum\". Luego elige cada cuánto cambian, o cámbialas a mano.")
+        if (photos.isEmpty()) {
+            Hint("Todavía no hay fotos en el álbum.")
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                photos.forEachIndexed { i, f ->
+                    var thumb by remember(f) { mutableStateOf<android.graphics.Bitmap?>(null) }
+                    LaunchedEffect(f) { thumb = com.relojv45.app.watch.Album.thumbnail(f) }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        thumb?.let {
+                            androidx.compose.foundation.Image(
+                                bitmap = it.asImageBitmap(),
+                                contentDescription = "Foto ${i + 1}",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier.width(72.dp).height(86.dp).clip(RoundedCornerShape(12.dp)),
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(if (i == Prefs.albumIndex) "▶ ${i + 1}" else "${i + 1}")
+                            IconButton(onClick = { com.relojv45.app.watch.Album.remove(context, f) }, enabled = !busy) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Quitar")
+                            }
+                        }
+                    }
+                }
+            }
+            Text("Cambiar la foto sola", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                ALBUM_EVERY.forEach { (label, min) ->
+                    FilterChip(selected = every == min, onClick = { every = min; Prefs.albumEveryMin = min }, label = { Text(label) })
+                }
+            }
+            if (every > 0) Hint("Cada cambio tarda 1–2 minutos y pone el reloj en la esfera de foto. Necesita el reloj conectado.")
+            Button(
+                onClick = {
+                    busy = true
+                    msg = "Empezando…"
+                    scope.launch {
+                        msg = com.relojv45.app.watch.Album.next(context) { p -> msg = p }
+                        busy = false
+                    }
+                },
+                enabled = connected && !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (busy) "Enviando…" else "⏭ Poner la siguiente foto ahora") }
         }
         if (msg.isNotEmpty()) Hint(msg)
     }

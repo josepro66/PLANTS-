@@ -184,4 +184,22 @@ object Prefs {
     var morningSummaryDay: String
         get() = sp.getString("resumen_dia", "") ?: ""
         set(v) = sp.edit().putString("resumen_dia", v).apply()
+
+    // --- Album de fotos para la esfera ---
+    /** Cada cuantos minutos cambia la foto sola (0 = solo a mano). */
+    var albumEveryMin: Int
+        get() = sp.getInt("album_cada", 0)
+        set(v) = sp.edit().putInt("album_cada", v).apply()
+    var albumIndex: Int
+        get() = sp.getInt("album_indice", -1)
+        set(v) = sp.edit().putInt("album_indice", v).apply()
+    var albumLastChange: Long
+        get() = sp.getLong("album_ultimo", 0L)
+        set(v) = sp.edit().putLong("album_ultimo", v).apply()
+    var faceTimePos: String
+        get() = sp.getString("esfera_pos", "CENTRO") ?: "CENTRO"
+        set(v) = sp.edit().putString("esfera_pos", v).apply()
+    var faceTimeColor: Int
+        get() = sp.getInt("esfera_color", 0xFFFFFF)
+        set(v) = sp.edit().putInt("esfera_color", v).apply()
 }
