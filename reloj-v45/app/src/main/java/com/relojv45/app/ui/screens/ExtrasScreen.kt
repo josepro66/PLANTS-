@@ -88,6 +88,7 @@ fun ExtrasScreen() {
     ) {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         ScreenSection(connected)
+        ChineseSection(connected)
         PhotoFaceSection(connected)
         AlbumSection(connected)
         LabSection(connected)
@@ -1102,6 +1103,104 @@ private fun DialsSection(connected: Boolean) {
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(if (busy) "Trabajando…" else "💾 Hacer copia de seguridad de todas") }
         }
+        if (msg.isNotEmpty()) Hint(msg)
+    }
+}
+
+// ---------------------------------------------------------------- estudiar chino
+
+@Composable
+private fun ChineseSection(connected: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val words = com.relojv45.app.service.Chinese.words
+    var on by remember { mutableStateOf(Prefs.chinoOn) }
+    var every by remember { mutableIntStateOf(Prefs.chinoEveryMin) }
+    var from by remember { mutableIntStateOf(Prefs.chinoFrom) }
+    var to by remember { mutableIntStateOf(Prefs.chinoTo) }
+    var quiz by remember { mutableStateOf(Prefs.chinoQuiz) }
+    var nums by remember { mutableStateOf(Prefs.chinoToneNumbers) }
+    var daily by remember { mutableStateOf(Prefs.chinoFaceDaily) }
+    var current by remember { mutableIntStateOf(Prefs.chinoLastWord.takeIf { it in words.indices } ?: com.relojv45.app.service.Chinese.pick()) }
+    var learned by remember { mutableIntStateOf(com.relojv45.app.service.Chinese.learnedCount()) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+
+    Section("🇨🇳 Estudiar chino") {
+        Hint("Palabras del nivel HSK 1 (${words.size} palabras). Te llegan al reloj como aviso y las que fallas se repiten más.")
+        Text("Aprendidas: $learned de ${words.size}", fontWeight = FontWeight.Bold)
+
+        val w = words[current]
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(w.hanzi, style = MaterialTheme.typography.displayMedium, fontWeight = FontWeight.Bold)
+            Text(com.relojv45.app.service.Chinese.pinyin(w), style = MaterialTheme.typography.titleLarge)
+            Text(w.es)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = {
+                com.relojv45.app.service.Chinese.answer(current, true)
+                learned = com.relojv45.app.service.Chinese.learnedCount()
+                current = com.relojv45.app.service.Chinese.pick()
+            }) { Text("✓ La sabía") }
+            OutlinedButton(onClick = {
+                com.relojv45.app.service.Chinese.answer(current, false)
+                current = com.relojv45.app.service.Chinese.pick()
+            }) { Text("✗ No la sabía") }
+        }
+        OutlinedButton(
+            onClick = {
+                com.relojv45.app.service.Chinese.sendCard(current)
+                msg = if (Prefs.chinoQuiz) "Enviada. El significado llega en 1 minuto." else "Enviada al reloj."
+            },
+            enabled = connected,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("⌚ Mandar esta palabra al reloj") }
+
+        SwitchRow("Mandarme palabras al reloj solas", on) { on = it; Prefs.chinoOn = it }
+        if (on) {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                listOf("30 min" to 30, "1 h" to 60, "2 h" to 120, "3 h" to 180).forEach { (l, m) ->
+                    FilterChip(selected = every == m, onClick = { every = m; Prefs.chinoEveryMin = m }, label = { Text("Cada $l") })
+                }
+            }
+            Text("Desde las", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(7, 8, 9, 10).forEach { h -> FilterChip(selected = from == h, onClick = { from = h; Prefs.chinoFrom = h }, label = { Text("$h:00") }) }
+            }
+            Text("Hasta las", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                listOf(20, 21, 22, 23).forEach { h -> FilterChip(selected = to == h, onClick = { to = h; Prefs.chinoTo = h }, label = { Text("$h:00") }) }
+            }
+        }
+        SwitchRow("Modo pregunta (el significado llega 1 min después)", quiz) { quiz = it; Prefs.chinoQuiz = it }
+        SwitchRow("Pinyin con números (ni3 hao3)", nums) { nums = it; Prefs.chinoToneNumbers = it }
+        Hint("Si en el reloj ves cuadritos en vez de los acentos del pinyin, activa los números. Si los caracteres chinos salen como cuadritos, usa la esfera de abajo: ahí siempre se ven bien.")
+
+        Text("Palabra del día en la esfera", fontWeight = FontWeight.SemiBold)
+        val preview = remember(current, nums) {
+            com.relojv45.app.service.Chinese.faceBitmap(w, 240, 284, com.relojv45.app.service.Chinese.pinyin(w)).asImageBitmap()
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            androidx.compose.foundation.Image(
+                bitmap = preview,
+                contentDescription = "Vista previa",
+                modifier = Modifier.width(150.dp).height(178.dp).clip(RoundedCornerShape(20.dp)),
+            )
+        }
+        Button(
+            onClick = {
+                busy = true
+                msg = "Empezando…"
+                scope.launch {
+                    msg = com.relojv45.app.service.Chinese.sendFace(context, current) { p -> msg = p }
+                    busy = false
+                }
+            },
+            enabled = connected && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (busy) "Enviando…" else "Poner esta palabra como esfera") }
+        SwitchRow("Palabra nueva en la esfera cada mañana", daily) { daily = it; Prefs.chinoFaceDaily = it }
+        if (daily) Hint("Cada día a partir de las 7:00 la esfera cambia a una palabra nueva (mientras esté activo, el álbum de fotos no rota).")
         if (msg.isNotEmpty()) Hint(msg)
     }
 }

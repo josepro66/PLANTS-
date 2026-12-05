@@ -202,4 +202,39 @@ object Prefs {
     var faceTimeColor: Int
         get() = sp.getInt("esfera_color", 0xFFFFFF)
         set(v) = sp.edit().putInt("esfera_color", v).apply()
+
+    // --- Estudiar chino ---
+    var chinoOn: Boolean
+        get() = sp.getBoolean("chino_on", false)
+        set(v) = sp.edit().putBoolean("chino_on", v).apply()
+    var chinoEveryMin: Int
+        get() = sp.getInt("chino_cada", 60)
+        set(v) = sp.edit().putInt("chino_cada", v).apply()
+    var chinoFrom: Int
+        get() = sp.getInt("chino_desde", 8)
+        set(v) = sp.edit().putInt("chino_desde", v).apply()
+    var chinoTo: Int
+        get() = sp.getInt("chino_hasta", 22)
+        set(v) = sp.edit().putInt("chino_hasta", v).apply()
+    var chinoLast: Long
+        get() = sp.getLong("chino_ultimo", 0L)
+        set(v) = sp.edit().putLong("chino_ultimo", v).apply()
+    var chinoLastWord: Int
+        get() = sp.getInt("chino_ultima_palabra", -1)
+        set(v) = sp.edit().putInt("chino_ultima_palabra", v).apply()
+    var chinoQuiz: Boolean
+        get() = sp.getBoolean("chino_quiz", true)
+        set(v) = sp.edit().putBoolean("chino_quiz", v).apply()
+    var chinoToneNumbers: Boolean
+        get() = sp.getBoolean("chino_numeros", false)
+        set(v) = sp.edit().putBoolean("chino_numeros", v).apply()
+    var chinoFaceDaily: Boolean
+        get() = sp.getBoolean("chino_esfera", false)
+        set(v) = sp.edit().putBoolean("chino_esfera", v).apply()
+    var chinoFaceDay: String
+        get() = sp.getString("chino_esfera_dia", "") ?: ""
+        set(v) = sp.edit().putString("chino_esfera_dia", v).apply()
+    /** Caja de repaso (0 = nueva/fallada ... 4 = dominada) de cada palabra. */
+    fun chinoBox(i: Int): Int = sp.getInt("chino_caja_$i", 0)
+    fun setChinoBox(i: Int, v: Int) = sp.edit().putInt("chino_caja_$i", v.coerceIn(0, 4)).apply()
 }
