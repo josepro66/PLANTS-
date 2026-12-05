@@ -1182,11 +1182,11 @@ private fun ChineseSection(connected: Boolean) {
             enabled = connected,
             modifier = Modifier.fillMaxWidth(),
         ) { Text("🔤 Probar qué letras muestra el reloj") }
-        Hint("Si en el reloj ves cuadritos en vez de los acentos del pinyin, activa los números. Si los caracteres chinos salen como cuadritos, usa la esfera de abajo: ahí siempre se ven bien.")
+        Hint("El número indica el tono (1 = ā, 2 = á, 3 = ǎ, 4 = à). Solo afecta a los avisos: en la esfera siempre salen los acentos. Si en el reloj ves cuadritos en vez de los acentos del pinyin, activa los números. Si los caracteres chinos salen como cuadritos, usa la esfera de abajo: ahí siempre se ven bien.")
 
         Text("Palabra del día en la esfera", fontWeight = FontWeight.SemiBold)
-        val preview = remember(current, nums) {
-            com.relojv45.app.service.Chinese.faceBitmap(w, 360, 360, com.relojv45.app.service.Chinese.pinyin(w)).asImageBitmap()
+        val preview = remember(current) {
+            com.relojv45.app.service.Chinese.faceBitmap(w, 360, 360, w.pinyin).asImageBitmap()
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {

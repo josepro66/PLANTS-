@@ -142,7 +142,7 @@ object Chinese {
         if (!WatchManager.isConnected) return "Conecta el reloj primero"
         val w = words[i]
         val (sw, sh) = WatchManager.exclusive { WatchFace.screenSize(context) }
-        val bmp = faceBitmap(w, sw, sh, pinyin(w))
+        val bmp = faceBitmap(w, sw, sh, w.pinyin) // en la esfera es imagen: los acentos siempre se ven bien
         val pos = runCatching { WatchFace.TimePos.valueOf(Prefs.faceTimePos) }.getOrDefault(WatchFace.TimePos.ABAJO)
         val r = WatchManager.exclusive { WatchFace.send(context, bmp, pos, Prefs.faceTimeColor, onProgress) }
         if (r.contains("✓")) {
