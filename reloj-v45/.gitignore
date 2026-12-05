@@ -1,0 +1,12 @@
+.gradle/
+build/
+local.properties
+*.iml
+.idea/
+.kotlin/
+# SDK de Veepoo: se descarga con tools/descargar_sdk.sh (no se versiona)
+app/libs/
+app/src/main/jniLibs/
+# Llaves de firma
+*.jks
+*.keystore

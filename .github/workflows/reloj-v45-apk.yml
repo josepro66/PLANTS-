@@ -1,0 +1,94 @@
+name: Reloj V45 - compilar APK
+
+on:
+  push:
+    paths:
+      - "reloj-v45/**"
+      - ".github/workflows/reloj-v45-apk.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: reloj-v45-apk
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: reloj-v45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Descargar SDK de Veepoo
+        run: ./tools/descargar_sdk.sh
+
+      # Llave de firma estable: asi cada APK nuevo se instala encima del anterior
+      # sin borrar tus datos. Si defines el secreto RELOJ_KEYSTORE_B64 (keystore en
+      # base64) junto con RELOJ_KEYSTORE_PASS, se usa ese; si no, se genera una vez
+      # y se guarda en la cache de Actions.
+      - name: Restaurar llave de firma
+        id: llave
+        uses: actions/cache@v4
+        with:
+          path: ~/.reloj-firma
+          key: reloj-v45-firma-v1
+
+      - name: Preparar llave de firma
+        env:
+          KS_B64: ${{ secrets.RELOJ_KEYSTORE_B64 }}
+          KS_PASS: ${{ secrets.RELOJ_KEYSTORE_PASS }}
+        run: |
+          mkdir -p ~/.reloj-firma
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > ~/.reloj-firma/secreto.jks
+            echo "RELOJ_KEYSTORE=$HOME/.reloj-firma/secreto.jks" >> "$GITHUB_ENV"
+            echo "::add-mask::$KS_PASS"
+            echo "RELOJ_KEYSTORE_PASS=$KS_PASS" >> "$GITHUB_ENV"
+          else
+            if [ ! -f ~/.reloj-firma/reloj.jks ]; then
+              openssl rand -hex 24 > ~/.reloj-firma/pass
+              keytool -genkeypair -v -keystore ~/.reloj-firma/reloj.jks -alias reloj \
+                -keyalg RSA -keysize 2048 -validity 10000 \
+                -storepass "$(cat ~/.reloj-firma/pass)" -keypass "$(cat ~/.reloj-firma/pass)" \
+                -dname "CN=Reloj V45"
+            fi
+            PASS="$(cat ~/.reloj-firma/pass)"
+            echo "::add-mask::$PASS"
+            echo "RELOJ_KEYSTORE=$HOME/.reloj-firma/reloj.jks" >> "$GITHUB_ENV"
+            echo "RELOJ_KEYSTORE_PASS=$PASS" >> "$GITHUB_ENV"
+          fi
+          echo "RELOJ_KEY_ALIAS=reloj" >> "$GITHUB_ENV"
+          echo "RELOJ_VERSION_CODE=${{ github.run_number }}" >> "$GITHUB_ENV"
+
+      - name: Compilar
+        run: ./gradlew --no-daemon assembleRelease
+
+      - name: Renombrar APK
+        run: cp app/build/outputs/apk/release/app-release.apk RelojV45.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RelojV45-apk
+          path: reloj-v45/RelojV45.apk
+
+      # Publica el APK en "Releases" para descargarlo directo desde el telefono
+      - name: Publicar en Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete reloj-v45 --yes --cleanup-tag || true
+          gh release create reloj-v45 RelojV45.apk \
+            --target "$GITHUB_SHA" \
+            --title "Reloj V45 (versión ${{ github.run_number }})" \
+            --notes "APK compilado automáticamente desde la rama ${GITHUB_REF_NAME} (commit ${GITHUB_SHA::7}). Descárgalo desde el teléfono e instálalo."

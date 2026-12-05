@@ -1,0 +1,774 @@
+package com.relojv45.app.watch
+
+import android.annotation.SuppressLint
+import android.bluetooth.BluetoothManager
+import android.content.Context
+import android.text.format.DateFormat
+import com.inuker.bluetooth.library.Code
+import com.inuker.bluetooth.library.Constants
+import com.inuker.bluetooth.library.search.SearchResult
+import com.inuker.bluetooth.library.search.response.SearchResponse
+import com.relojv45.app.data.HalfHour
+import com.relojv45.app.data.HistoryStore
+import com.relojv45.app.data.Prefs
+import com.relojv45.app.data.SleepNight
+import com.relojv45.app.service.FindPhoneAlarm
+import com.veepoo.protocol.VPOperateManager
+import com.veepoo.protocol.listener.base.IABleConnectStatusListener
+import com.veepoo.protocol.listener.base.IBleWriteResponse
+import com.veepoo.protocol.listener.base.IConnectResponse
+import com.veepoo.protocol.listener.base.INotifyResponse
+import com.veepoo.protocol.listener.data.IBPDetectDataListener
+import com.veepoo.protocol.listener.data.IBatteryDataListener
+import com.veepoo.protocol.listener.data.ICustomSettingDataListener
+import com.veepoo.protocol.listener.data.IDeviceFuctionDataListener
+import com.veepoo.protocol.listener.data.IFindDevicelistener
+import com.veepoo.protocol.listener.data.IFindPhonelistener
+import com.veepoo.protocol.listener.data.IHeartDataListener
+import com.veepoo.protocol.listener.data.IHeartWaringDataListener
+import com.veepoo.protocol.listener.data.ILanguageDataListener
+import com.veepoo.protocol.listener.data.ILongSeatDataListener
+import com.veepoo.protocol.listener.data.INightTurnWristeDataListener
+import com.veepoo.protocol.listener.data.IOriginData3Listener
+import com.veepoo.protocol.listener.data.IOriginDataListener
+import com.veepoo.protocol.listener.data.IPersonInfoDataListener
+import com.veepoo.protocol.listener.data.IPwdDataListener
+import com.veepoo.protocol.listener.data.ISleepDataListener
+import com.veepoo.protocol.listener.data.ISocialMsgDataListener
+import com.veepoo.protocol.listener.data.ISpo2hDataListener
+import com.veepoo.protocol.listener.data.ISportDataListener
+import com.veepoo.protocol.model.datas.DeviceFunctionPackage1
+import com.veepoo.protocol.model.datas.DeviceFunctionPackage2
+import com.veepoo.protocol.model.datas.DeviceFunctionPackage3
+import com.veepoo.protocol.model.datas.DeviceFunctionPackage4
+import com.veepoo.protocol.model.datas.DeviceFunctionPackage5
+import com.veepoo.protocol.model.datas.FunctionDeviceSupportData
+import com.veepoo.protocol.model.datas.FunctionSocailMsgData
+import com.veepoo.protocol.model.datas.HRVOriginData
+import com.veepoo.protocol.model.datas.OriginData
+import com.veepoo.protocol.model.datas.OriginData3
+import com.veepoo.protocol.model.datas.OriginHalfHourData
+import com.veepoo.protocol.model.datas.PersonInfoData
+import com.veepoo.protocol.model.datas.PwdData
+import com.veepoo.protocol.model.datas.SleepData
+import com.veepoo.protocol.model.datas.Spo2hOriginData
+import com.veepoo.protocol.model.datas.TimeData
+import com.veepoo.protocol.model.enums.EBPDetectModel
+import com.veepoo.protocol.model.enums.EFunctionStatus
+import com.veepoo.protocol.model.enums.EHeartStatus
+import com.veepoo.protocol.model.enums.ELanguage
+import com.veepoo.protocol.model.enums.EPwdStatus
+import com.veepoo.protocol.model.enums.ESex
+import com.veepoo.protocol.model.enums.ESocailMsg
+import com.veepoo.protocol.model.settings.ContentPhoneSetting
+import com.veepoo.protocol.model.settings.ContentSetting
+import com.veepoo.protocol.model.settings.ContentSmsSetting
+import com.veepoo.protocol.model.settings.ContentSocailSetting
+import com.veepoo.protocol.model.settings.HeartWaringSetting
+import com.veepoo.protocol.model.settings.LongSeatSetting
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.coroutines.resume
+
+enum class Conn(val label: String) {
+    DESCONECTADO("Desconectado"),
+    CONECTANDO("Conectando…"),
+    VERIFICANDO("Verificando…"),
+    CONECTADO("Conectado"),
+}
+
+data class FoundDevice(val name: String, val mac: String, val rssi: Int)
+
+data class DeviceInfo(
+    val firmware: String = "",
+    val deviceNumber: Int = 0,
+    val watchDays: Int = 3,
+    val bp: Boolean = false,
+    val spo2: Boolean = false,
+    val findDevice: Boolean = true,
+    val heartAlarm: Boolean = false,
+    val longSeat: Boolean = false,
+)
+
+data class Actividad(val steps: Int = 0, val km: Double = 0.0, val kcal: Double = 0.0, val updatedAt: String = "")
+
+enum class Measure(val label: String) { PULSO("Pulso"), OXIGENO("Oxígeno"), PRESION("Presión") }
+
+data class LiveReading(
+    val measure: Measure? = null,
+    val value: String = "",
+    val status: String = "",
+    val progress: Int = 0,
+)
+
+/**
+ * Todo lo que habla con el reloj pasa por aqui. Envuelve el SDK oficial de
+ * Veepoo (el mismo que usa HBand) y expone el estado como StateFlows para la UI.
+ *
+ * El reloj no admite operaciones simultaneas, asi que las lecturas se
+ * serializan con un Mutex.
+ */
+@SuppressLint("MissingPermission")
+object WatchManager {
+    private lateinit var appContext: Context
+    private val vp: VPOperateManager get() = VPOperateManager.getInstance()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val mutex = Mutex()
+
+    private val _conn = MutableStateFlow(Conn.DESCONECTADO)
+    val conn: StateFlow<Conn> = _conn.asStateFlow()
+
+    private val _scanning = MutableStateFlow(false)
+    val scanning: StateFlow<Boolean> = _scanning.asStateFlow()
+
+    private val _found = MutableStateFlow<List<FoundDevice>>(emptyList())
+    val found: StateFlow<List<FoundDevice>> = _found.asStateFlow()
+
+    private val _info = MutableStateFlow(DeviceInfo())
+    val info: StateFlow<DeviceInfo> = _info.asStateFlow()
+
+    private val _battery = MutableStateFlow<String?>(null)
+    val battery: StateFlow<String?> = _battery.asStateFlow()
+
+    private val _activity = MutableStateFlow(Actividad())
+    val activity: StateFlow<Actividad> = _activity.asStateFlow()
+
+    private val _live = MutableStateFlow(LiveReading())
+    val live: StateFlow<LiveReading> = _live.asStateFlow()
+
+    private val _syncProgress = MutableStateFlow<String?>(null)
+    val syncProgress: StateFlow<String?> = _syncProgress.asStateFlow()
+
+    private val _historyVersion = MutableStateFlow(0)
+    val historyVersion: StateFlow<Int> = _historyVersion.asStateFlow()
+
+    private val _log = MutableStateFlow<List<String>>(emptyList())
+    val log: StateFlow<List<String>> = _log.asStateFlow()
+
+    private val _forwardedCount = MutableStateFlow(0)
+    val forwardedCount: StateFlow<Int> = _forwardedCount.asStateFlow()
+
+    private var wantConnected = false
+    private var reconnectJob: Job? = null
+    private var reconnectDelayMs = 5_000L
+    private var measureJob: Job? = null
+    private var statusListenerMac: String? = null
+    private var socialMsgData: FunctionSocailMsgData? = null
+
+    private val writeResponse = IBleWriteResponse { code ->
+        if (code != Code.REQUEST_SUCCESS) log("Escritura fallida (código $code)")
+    }
+
+    fun init(context: Context) {
+        appContext = context.applicationContext
+        vp.init(appContext)
+        log("SDK listo")
+    }
+
+    fun log(msg: String) {
+        val t = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
+        _log.value = (listOf("$t  $msg") + _log.value).take(300)
+    }
+
+    val isConnected: Boolean get() = _conn.value == Conn.CONECTADO
+
+    fun bluetoothOn(): Boolean {
+        val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        return bm?.adapter?.isEnabled == true
+    }
+
+    // ------------------------------------------------------------------ busqueda
+
+    fun startScan() {
+        if (!bluetoothOn()) {
+            log("Bluetooth apagado: actívalo para buscar el reloj")
+            return
+        }
+        _found.value = emptyList()
+        _scanning.value = true
+        log("Buscando relojes…")
+        vp.startScanDevice(object : SearchResponse {
+            override fun onSearchStarted() {}
+
+            override fun onDeviceFounded(result: SearchResult) {
+                val mac = result.address ?: return
+                val name = runCatching { result.name }.getOrNull().orEmpty().ifBlank { "Sin nombre" }
+                val item = FoundDevice(name, mac, result.rssi)
+                _found.value = (_found.value.filterNot { it.mac == mac } + item).sortedByDescending { it.rssi }
+            }
+
+            override fun onSearchStopped() {
+                _scanning.value = false
+            }
+
+            override fun onSearchCanceled() {
+                _scanning.value = false
+            }
+        })
+    }
+
+    fun stopScan() {
+        if (_scanning.value) vp.stopScanDevice()
+        _scanning.value = false
+    }
+
+    // ------------------------------------------------------------------ conexion
+
+    /** Vincula un reloj nuevo y se conecta. */
+    fun connectTo(device: FoundDevice) {
+        stopScan()
+        if (Prefs.mac != device.mac) {
+            disconnect()
+            Prefs.mac = device.mac
+            Prefs.deviceName = device.name
+        }
+        wantConnected = true
+        reconnectDelayMs = 5_000L
+        doConnect()
+    }
+
+    /** Conecta con el reloj guardado si no lo esta ya (se llama al abrir la app y desde los servicios). */
+    fun ensureConnected() {
+        if (Prefs.mac == null) return
+        wantConnected = true
+        if (_conn.value == Conn.DESCONECTADO) doConnect()
+    }
+
+    private fun doConnect() {
+        val mac = Prefs.mac ?: return
+        if (_conn.value != Conn.DESCONECTADO) return
+        if (!bluetoothOn()) {
+            log("Bluetooth apagado")
+            scheduleReconnect()
+            return
+        }
+        reconnectJob?.cancel()
+        _conn.value = Conn.CONECTANDO
+        log("Conectando con ${Prefs.deviceName} ($mac)…")
+
+        if (statusListenerMac != mac) {
+            vp.registerConnectStatusListener(mac, connectStatusListener)
+            statusListenerMac = mac
+        }
+        // Reconexion sin pedir confirmacion en la pantalla del reloj
+        vp.setDeviceShowConfirm(false)
+
+        vp.connectDevice(
+            mac,
+            Prefs.deviceName,
+            IConnectResponse { code, _, isOad ->
+                if (code == Code.REQUEST_SUCCESS) {
+                    log("Bluetooth conectado" + if (isOad) " (modo actualización)" else "")
+                } else {
+                    log("No se pudo conectar (código $code)")
+                    _conn.value = Conn.DESCONECTADO
+                    scheduleReconnect()
+                }
+            },
+            INotifyResponse { state ->
+                if (state == Code.REQUEST_SUCCESS) {
+                    _conn.value = Conn.VERIFICANDO
+                    verifyPassword()
+                } else {
+                    log("Canal de datos no disponible (código $state)")
+                }
+            },
+        )
+    }
+
+    private val connectStatusListener = object : IABleConnectStatusListener() {
+        override fun onConnectStatusChanged(mac: String?, status: Int) {
+            if (status == Constants.STATUS_DISCONNECTED) {
+                log("Reloj desconectado")
+                _conn.value = Conn.DESCONECTADO
+                _live.value = LiveReading()
+                scheduleReconnect()
+            }
+        }
+    }
+
+    private fun scheduleReconnect() {
+        if (!wantConnected || Prefs.mac == null) return
+        reconnectJob?.cancel()
+        val wait = reconnectDelayMs
+        reconnectDelayMs = (reconnectDelayMs * 2).coerceAtMost(60_000L)
+        reconnectJob = scope.launch {
+            delay(wait)
+            doConnect()
+        }
+    }
+
+    private fun verifyPassword() {
+        val is24 = DateFormat.is24HourFormat(appContext)
+        vp.confirmDevicePwd(
+            writeResponse,
+            object : IPwdDataListener {
+                override fun onPwdDataChange(data: PwdData) {
+                    val ok = data.getmStatus() == EPwdStatus.CHECK_SUCCESS ||
+                        data.getmStatus() == EPwdStatus.CHECK_AND_TIME_SUCCESS
+                    if (ok) {
+                        _info.value = _info.value.copy(
+                            firmware = data.deviceVersion ?: "",
+                            deviceNumber = data.deviceNumber,
+                        )
+                        onVerified()
+                    } else if (data.getmStatus() == EPwdStatus.CHECK_FAIL) {
+                        log("Contraseña del reloj incorrecta (se usa ${Prefs.password})")
+                        wantConnected = false
+                        disconnect()
+                    }
+                }
+
+                override fun onConnectionConfirmTimeout() {
+                    log("El reloj no confirmó la conexión a tiempo")
+                    disconnect()
+                }
+            },
+            object : IDeviceFuctionDataListener {
+                override fun onFunctionSupportDataChange(f: FunctionDeviceSupportData) {
+                    _info.value = _info.value.copy(
+                        watchDays = f.wathcDay.takeIf { it in 1..30 } ?: 3,
+                        bp = f.bp.has(),
+                        spo2 = f.spo2H.has(),
+                        findDevice = f.findDeviceByPhone?.let { it.has() } ?: true,
+                        heartAlarm = f.heartWaring.has(),
+                        longSeat = f.longseat.has(),
+                    )
+                }
+
+                override fun onDeviceFunctionPackage1Report(p: DeviceFunctionPackage1) {}
+                override fun onDeviceFunctionPackage2Report(p: DeviceFunctionPackage2) {}
+                override fun onDeviceFunctionPackage3Report(p: DeviceFunctionPackage3) {}
+                override fun onDeviceFunctionPackage4Report(p: DeviceFunctionPackage4) {}
+                override fun onDeviceFunctionPackage5Report(p: DeviceFunctionPackage5) {}
+            },
+            socialListener,
+            ICustomSettingDataListener { },
+            Prefs.password,
+            is24,
+        )
+    }
+
+    private fun EFunctionStatus?.has(): Boolean = this != null && this.isHaveFunction
+
+    private val socialListener = object : ISocialMsgDataListener {
+        override fun onSocialMsgSupportDataChange(data: FunctionSocailMsgData) {
+            socialMsgData = data
+        }
+
+        override fun onSocialMsgSupportDataChange2(data: FunctionSocailMsgData) {
+            socialMsgData = data
+        }
+    }
+
+    private fun onVerified() {
+        if (_conn.value == Conn.CONECTADO) return
+        _conn.value = Conn.CONECTADO
+        reconnectDelayMs = 5_000L
+        log("Conectado y verificado. Firmware ${_info.value.firmware}")
+        vp.settingFindPhoneListener(object : IFindPhonelistener {
+            override fun findPhone() {
+                log("El reloj está buscando el teléfono")
+                FindPhoneAlarm.start(appContext)
+            }
+
+            override fun deviceFindingCYPhone() {
+                FindPhoneAlarm.start(appContext)
+            }
+        })
+        scope.launch {
+            delay(1_500)
+            syncPersonInfo()
+            refresh()
+        }
+    }
+
+    fun disconnect() {
+        wantConnected = false
+        reconnectJob?.cancel()
+        stopMeasure()
+        if (_conn.value != Conn.DESCONECTADO) {
+            vp.disconnectWatch(writeResponse)
+        }
+        _conn.value = Conn.DESCONECTADO
+    }
+
+    fun forget() {
+        disconnect()
+        Prefs.forgetDevice()
+        statusListenerMac = null
+        _info.value = DeviceInfo()
+        _battery.value = null
+        _activity.value = Actividad()
+        log("Reloj olvidado")
+    }
+
+    // ------------------------------------------------------------------ utilidades
+
+    /**
+     * Ejecuta una operacion de pregunta/respuesta contra el reloj, de una en una.
+     * Devuelve null si no hay conexion o si el reloj no contesta a tiempo.
+     */
+    private suspend fun <T> call(label: String, timeoutMs: Long = 8_000, block: (done: (T) -> Unit) -> Unit): T? =
+        mutex.withLock {
+            if (!isConnected || _live.value.measure != null) return@withLock null
+            val result = withTimeoutOrNull(timeoutMs) {
+                suspendCancellableCoroutine<T> { cont ->
+                    val fired = AtomicBoolean(false)
+                    block { value -> if (fired.compareAndSet(false, true) && cont.isActive) cont.resume(value) }
+                }
+            }
+            if (result == null) log("$label: sin respuesta del reloj")
+            delay(200)
+            result
+        }
+
+    private fun today(): String = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
+
+    private fun TimeData?.hhmm(): String =
+        if (this == null) "" else String.format(Locale.US, "%02d:%02d", hour, minute)
+
+    private fun TimeData.ymd(): String = String.format(Locale.US, "%04d-%02d-%02d", year, month, day)
+
+    // ------------------------------------------------------------------ lecturas
+
+    fun refreshAsync() {
+        scope.launch { refresh() }
+    }
+
+    suspend fun refresh() {
+        readBattery()
+        readSteps()
+    }
+
+    private suspend fun readBattery() {
+        val b = call<com.veepoo.protocol.model.datas.BatteryData>("Batería") { done ->
+            vp.readBattery(writeResponse, IBatteryDataListener { done(it) })
+        } ?: return
+        _battery.value = when {
+            b.isPercent -> "${b.batteryPercent}%"
+            else -> "${b.batteryLevel}/4"
+        }
+    }
+
+    private suspend fun readSteps() {
+        val s = call<com.veepoo.protocol.model.datas.SportData>("Pasos") { done ->
+            vp.readSportStep(writeResponse, ISportDataListener { done(it) })
+        } ?: return
+        val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+        _activity.value = Actividad(s.step, s.dis, s.kcal, now)
+    }
+
+    /** Lee sueno y datos de cada media hora (pulso, pasos) y los guarda en el historial. */
+    fun syncHistory() {
+        if (_syncProgress.value != null) return
+        scope.launch {
+            _syncProgress.value = "Leyendo sueño…"
+            val nights = readSleep()
+            nights.forEach { HistoryStore.saveSleep(it) }
+            _syncProgress.value = "Leyendo pulso y pasos…"
+            val halfHours = readHalfHours()
+            halfHours.forEach { (date, items) -> HistoryStore.saveHalfHours(date, items) }
+            log("Historial: ${nights.size} noches, ${halfHours.size} días de pulso/pasos")
+            _syncProgress.value = null
+            _historyVersion.value++
+        }
+    }
+
+    private suspend fun readSleep(): List<SleepNight> {
+        val nights = mutableListOf<SleepNight>()
+        call<Unit>("Sueño", timeoutMs = 90_000) { done ->
+            vp.readSleepData(writeResponse, object : ISleepDataListener {
+                override fun onSleepDataChange(day: String?, data: SleepData?) {
+                    if (data == null) return
+                    val date = data.sleepUp?.ymd() ?: day ?: return
+                    nights += SleepNight(
+                        date = date,
+                        sleepDown = data.sleepDown.hhmm(),
+                        sleepUp = data.sleepUp.hhmm(),
+                        totalMin = data.allSleepTime,
+                        deepMin = data.deepSleepTime,
+                        lightMin = data.lowSleepTime,
+                        wakeCount = data.wakeCount,
+                        quality = data.sleepQulity,
+                    )
+                }
+
+                override fun onSleepProgress(progress: Float) {
+                    _syncProgress.value = "Leyendo sueño… ${(progress * 100).toInt()}%"
+                }
+
+                override fun onSleepProgressDetail(day: String?, packageNumber: Int) {}
+                override fun onReadSleepComplete() = done(Unit)
+            }, _info.value.watchDays)
+        }
+        return nights
+    }
+
+    private suspend fun readHalfHours(): Map<String, List<HalfHour>> {
+        val byDate = mutableMapOf<String, List<HalfHour>>()
+
+        fun collect(data: OriginHalfHourData?) {
+            if (data == null) return
+            val rates = data.halfHourRateDatas.orEmpty()
+            val sports = data.halfHourSportDatas.orEmpty()
+            val times = (rates.map { it.time.hhmm() } + sports.map { it.time.hhmm() }).toSortedSet()
+            val items = times.map { t ->
+                HalfHour(
+                    time = t,
+                    bpm = rates.firstOrNull { it.time.hhmm() == t }?.rateValue ?: 0,
+                    steps = sports.firstOrNull { it.time.hhmm() == t }?.stepValue ?: 0,
+                )
+            }
+            val date = data.date ?: rates.firstOrNull()?.date ?: today()
+            byDate[date] = items
+        }
+
+        call<Unit>("Pulso y pasos", timeoutMs = 180_000) { done ->
+            // Implementa ambas versiones del protocolo: el SDK usa la que soporte el reloj.
+            val listener = object : IOriginDataListener, IOriginData3Listener {
+                override fun onOringinFiveMinuteDataChange(data: OriginData?) {}
+                override fun onOringinHalfHourDataChange(data: OriginHalfHourData?) = collect(data)
+                override fun onOriginFiveMinuteListDataChange(list: MutableList<OriginData3>?) {}
+                override fun onOriginHalfHourDataChange(data: OriginHalfHourData?) = collect(data)
+                override fun onOriginHRVOriginListDataChange(list: MutableList<HRVOriginData>?) {}
+                override fun onOriginSpo2OriginListDataChange(list: MutableList<Spo2hOriginData>?) {}
+                override fun onReadOriginProgressDetail(day: Int, date: String?, all: Int, current: Int) {}
+                override fun onReadOriginProgress(progress: Float) {
+                    _syncProgress.value = "Leyendo pulso y pasos… ${(progress * 100).toInt()}%"
+                }
+
+                override fun onReadOriginComplete() = done(Unit)
+                override fun onReadTimeout(day: Int) {
+                    log("Tiempo agotado leyendo el día $day")
+                    done(Unit)
+                }
+            }
+            vp.readOriginData(writeResponse, listener, _info.value.watchDays)
+        }
+        return byDate
+    }
+
+    // ------------------------------------------------------------------ mediciones en vivo
+
+    fun startMeasure(m: Measure) {
+        if (!isConnected) return
+        stopMeasure()
+        scope.launch {
+            mutex.withLock {
+                _live.value = LiveReading(m, "", "Coloca bien el reloj y no te muevas…")
+                when (m) {
+                    Measure.PULSO -> vp.startDetectHeart(writeResponse, IHeartDataListener { d ->
+                        val st = d.heartStatus
+                        _live.value = when {
+                            st == EHeartStatus.STATE_HEART_WEAR_ERROR -> _live.value.copy(status = "Ajusta el reloj a la muñeca")
+                            st == EHeartStatus.STATE_LOW_BATTERY -> _live.value.copy(status = "Batería baja")
+                            st == EHeartStatus.STATE_HEART_BUSY -> _live.value.copy(status = "El reloj está ocupado")
+                            d.data > 0 -> _live.value.copy(value = "${d.data} lpm", status = "Midiendo…")
+                            else -> _live.value
+                        }
+                    })
+
+                    Measure.OXIGENO -> vp.startDetectSPO2H(writeResponse, ISpo2hDataListener { d ->
+                        val v = d.value
+                        _live.value = _live.value.copy(
+                            value = if (v > 0) "$v %" else _live.value.value,
+                            progress = d.checkingProgress,
+                            status = if (d.isChecking) "Calibrando… ${d.checkingProgress}%" else "Midiendo…",
+                        )
+                    })
+
+                    Measure.PRESION -> vp.startDetectBP(writeResponse, IBPDetectDataListener { d ->
+                        val done = d.progress >= 100 && d.highPressure > 0
+                        _live.value = _live.value.copy(
+                            value = if (d.highPressure > 0) "${d.highPressure}/${d.lowPressure} mmHg" else _live.value.value,
+                            progress = d.progress,
+                            status = if (done) "Listo" else "Midiendo… ${d.progress}%",
+                        )
+                        if (done) stopMeasure(keepValue = true)
+                    }, EBPDetectModel.DETECT_MODEL_PUBLIC)
+                }
+            }
+        }
+        // Parada automatica para no gastar bateria
+        measureJob = scope.launch {
+            delay(if (m == Measure.PRESION) 90_000 else 60_000)
+            stopMeasure(keepValue = true)
+        }
+    }
+
+    fun stopMeasure(keepValue: Boolean = false) {
+        val current = _live.value
+        val m = current.measure ?: return
+        measureJob?.cancel()
+        when (m) {
+            Measure.PULSO -> vp.stopDetectHeart(writeResponse)
+            Measure.OXIGENO -> vp.stopDetectSPO2H(writeResponse, ISpo2hDataListener { })
+            Measure.PRESION -> vp.stopDetectBP(writeResponse, EBPDetectModel.DETECT_MODEL_PUBLIC)
+        }
+        _live.value = if (keepValue && current.value.isNotEmpty()) {
+            LiveReading(null, current.value, "Última medición de ${m.label.lowercase()}")
+        } else {
+            LiveReading()
+        }
+    }
+
+    // ------------------------------------------------------------------ buscar reloj
+
+    fun findWatch() {
+        if (!isConnected) return
+        vp.startFindDeviceByPhone(writeResponse, object : IFindDevicelistener {
+            override fun unSupportFindDeviceByPhone() = log("Este reloj no admite 'buscar reloj'")
+            override fun findedDevice() = log("Reloj encontrado")
+            override fun unFindDevice() = log("No se encontró el reloj")
+            override fun findingDevice() = log("El reloj está vibrando…")
+        })
+        scope.launch {
+            delay(15_000)
+            vp.stopFindDeviceByPhone(writeResponse, object : IFindDevicelistener {
+                override fun unSupportFindDeviceByPhone() {}
+                override fun findedDevice() {}
+                override fun unFindDevice() {}
+                override fun findingDevice() {}
+            })
+        }
+    }
+
+    // ------------------------------------------------------------------ notificaciones
+
+    /** Envia una notificacion al reloj. Devuelve true si se entrego al reloj. */
+    suspend fun sendToWatch(content: ContentSetting): Boolean {
+        val code = call<Int>("Aviso", timeoutMs = 5_000) { done ->
+            vp.sendSocialMsgContent(IBleWriteResponse { done(it) }, content)
+        }
+        val ok = code == Code.REQUEST_SUCCESS
+        if (ok) _forwardedCount.value++
+        return ok
+    }
+
+    fun sendTextAsync(title: String, text: String, type: ESocailMsg = ESocailMsg.OTHER) {
+        scope.launch {
+            val ok = sendToWatch(ContentSocailSetting(type, title, text))
+            log(if (ok) "Mensaje enviado al reloj" else "No se pudo enviar el mensaje")
+        }
+    }
+
+    fun forwardNotification(type: ESocailMsg, title: String, text: String) {
+        scope.launch {
+            val content: ContentSetting = when (type) {
+                ESocailMsg.PHONE -> ContentPhoneSetting(ESocailMsg.PHONE, title, "")
+                ESocailMsg.SMS -> ContentSmsSetting(ESocailMsg.SMS, title, "", text)
+                else -> ContentSocailSetting(type, title, text)
+            }
+            val ok = sendToWatch(content)
+            if (!ok) log("No se pudo reenviar: $title")
+        }
+    }
+
+    /** Activa en el reloj todos los tipos de aviso que soporte (llamadas, SMS, WhatsApp, otros…). */
+    fun enableAllWatchNotifications() {
+        scope.launch {
+            val data = socialMsgData ?: vp.functionSocailMsgData ?: call<FunctionSocailMsgData>("Avisos") { done ->
+                vp.readSocialMsg(writeResponse, object : ISocialMsgDataListener {
+                    override fun onSocialMsgSupportDataChange(d: FunctionSocailMsgData) = done(d)
+                    override fun onSocialMsgSupportDataChange2(d: FunctionSocailMsgData) = done(d)
+                })
+            }
+            if (data == null) {
+                log("No se pudo leer la configuración de avisos")
+                return@launch
+            }
+            // FunctionSocailMsgData tiene un par get/set por cada app; se recorren por reflexion
+            // para no depender de la lista exacta de apps de cada version del SDK.
+            var opened = 0
+            data.javaClass.methods
+                .filter { it.name.startsWith("set") && it.parameterTypes.contentEquals(arrayOf(EFunctionStatus::class.java)) }
+                .forEach { setter ->
+                    val getter = data.javaClass.methods.firstOrNull {
+                        it.name == "get" + setter.name.removePrefix("set") && it.parameterTypes.isEmpty()
+                    } ?: return@forEach
+                    val current = runCatching { getter.invoke(data) as? EFunctionStatus }.getOrNull()
+                    if (current != null && current.isHaveFunction && current != EFunctionStatus.SUPPORT_OPEN) {
+                        runCatching { setter.invoke(data, EFunctionStatus.SUPPORT_OPEN); opened++ }
+                    }
+                }
+            val r = call<FunctionSocailMsgData>("Activar avisos") { done ->
+                vp.settingSocialMsg(writeResponse, object : ISocialMsgDataListener {
+                    override fun onSocialMsgSupportDataChange(d: FunctionSocailMsgData) = done(d)
+                    override fun onSocialMsgSupportDataChange2(d: FunctionSocailMsgData) = done(d)
+                }, data)
+            }
+            if (r != null) socialMsgData = r
+            log("Avisos del reloj activados ($opened cambiados)")
+        }
+    }
+
+    // ------------------------------------------------------------------ ajustes
+
+    suspend fun syncPersonInfo(): Boolean {
+        val info = PersonInfoData(
+            if (Prefs.isMan) ESex.MAN else ESex.WOMEN,
+            Prefs.heightCm, Prefs.weightKg, Prefs.age, Prefs.stepGoal, Prefs.sleepGoalMin,
+        )
+        val r = call<Any>("Perfil") { done ->
+            vp.syncPersonInfo(writeResponse, IPersonInfoDataListener { done(it) }, info)
+        }
+        return r != null
+    }
+
+    fun syncPersonInfoAsync() {
+        scope.launch { log(if (syncPersonInfo()) "Perfil enviado al reloj" else "No se pudo enviar el perfil") }
+    }
+
+    fun setSpanish() {
+        scope.launch {
+            val r = call<Any>("Idioma") { done ->
+                vp.settingDeviceLanguage(writeResponse, ILanguageDataListener { done(it) }, ELanguage.SPANISH)
+            }
+            log(if (r != null) "Reloj en español" else "No se pudo cambiar el idioma")
+        }
+    }
+
+    fun setWristRaise(enabled: Boolean) {
+        scope.launch {
+            val r = call<Any>("Girar muñeca") { done ->
+                vp.settingNightTurnWriste(writeResponse, INightTurnWristeDataListener { done(it) }, enabled)
+            }
+            log(if (r != null) "Girar muñeca: ${if (enabled) "activado" else "desactivado"}" else "No se pudo cambiar 'girar muñeca'")
+        }
+    }
+
+    fun setSedentary(enabled: Boolean, startHour: Int, endHour: Int, minutes: Int) {
+        scope.launch {
+            val setting = LongSeatSetting(startHour, 0, endHour, 0, minutes, enabled)
+            val r = call<Any>("Sedentarismo") { done ->
+                vp.settingLongSeat(writeResponse, setting, ILongSeatDataListener { done(it) })
+            }
+            log(if (r != null) "Aviso de sedentarismo guardado" else "No se pudo guardar el aviso de sedentarismo")
+        }
+    }
+
+    fun setHeartAlarm(enabled: Boolean, high: Int, low: Int) {
+        scope.launch {
+            val r = call<Any>("Alarma de pulso") { done ->
+                vp.settingHeartWarning(writeResponse, IHeartWaringDataListener { done(it) }, HeartWaringSetting(high, low, enabled))
+            }
+            log(if (r != null) "Alarma de pulso guardada" else "No se pudo guardar la alarma de pulso")
+        }
+    }
+}
