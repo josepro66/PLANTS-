@@ -1258,7 +1258,7 @@ object WatchManager {
 
     // ------------------------------------------------------------------ contactos (llamadas desde el reloj)
 
-    private fun contactListener(done: (List<WatchContact>?) -> Unit, readAfter: Boolean) = object : com.veepoo.protocol.listener.data.IContactOptListener {
+    private fun contactListener(done: (List<WatchContact>?) -> Unit, readAfter: Boolean): com.veepoo.protocol.listener.data.IContactOptListener = object : com.veepoo.protocol.listener.data.IContactOptListener {
         override fun onContactOptSuccess(opt: com.veepoo.protocol.model.enums.EContactOpt, crc: Int) {
             if (readAfter) vp.readContact(-1, contactListener(done, false), writeResponse) else done(null)
         }
