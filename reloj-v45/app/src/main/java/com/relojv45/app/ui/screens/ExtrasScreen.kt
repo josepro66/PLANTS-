@@ -557,23 +557,30 @@ private fun PhotoFaceSection(connected: Boolean) {
     var color by remember { mutableIntStateOf(0xFFFFFF) }
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
+    val crop = remember { CropState() }
+    var size by remember { mutableStateOf(240 to 284) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
             photo = com.relojv45.app.watch.WatchFace.load(context, uri)
+            crop.reset()
             msg = if (photo == null) "No se pudo abrir la foto" else ""
+        }
+    }
+    LaunchedEffect(connected, photo != null) {
+        if (connected && photo != null) {
+            size = WatchManager.exclusive { com.relojv45.app.watch.WatchFace.screenSize(context) }
         }
     }
 
     Section("🖼 Tu foto como esfera del reloj") {
-        Hint("Elige una foto: la app la recorta al tamaño exacto de la pantalla del reloj y se la envía. Tarda 1–2 minutos; deja el reloj cerca.")
+        Hint("Elige una foto y recórtala: pellizca para acercar y arrastra para moverla. Lo que ves dentro del marco es justo lo que saldrá en el reloj. El envío tarda 1–2 minutos; deja el reloj cerca.")
         photo?.let { bmp ->
-            androidx.compose.foundation.Image(
-                bitmap = bmp.asImageBitmap(),
-                contentDescription = "Foto elegida",
-                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(24.dp)),
-            )
+            PhotoCropper(bmp, crop, size.first.toFloat() / size.second, pos, color)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = { photo = rotate90(bmp); crop.reset() }, enabled = !busy) { Text("↻ Girar") }
+                OutlinedButton(onClick = { crop.reset() }, enabled = !busy) { Text("Reiniciar recorte") }
+            }
         }
         OutlinedButton(
             onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
@@ -602,7 +609,7 @@ private fun PhotoFaceSection(connected: Boolean) {
                         msg = "Empezando…"
                         scope.launch {
                             msg = WatchManager.exclusive {
-                                com.relojv45.app.watch.WatchFace.send(context, bmp, pos, color) { p -> msg = p }
+                                com.relojv45.app.watch.WatchFace.send(context, crop.crop(bmp), pos, color) { p -> msg = p }
                             }
                             busy = false
                         }
