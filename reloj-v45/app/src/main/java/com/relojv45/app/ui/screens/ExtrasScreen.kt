@@ -91,6 +91,7 @@ fun ExtrasScreen() {
         PhotoFaceSection(connected)
         AlbumSection(connected)
         LabSection(connected)
+        DialsSection(connected)
         WatchCapabilitiesSection()
         SwitchesSection(connected)
         RemindersSection(connected)
@@ -1037,5 +1038,70 @@ private fun ScreenSection(connected: Boolean) {
                 FilterChip(selected = false, onClick = { WatchManager.setScreenOnTime(s) }, enabled = connected, label = { Text("$s s") })
             }
         }
+    }
+}
+
+// ---------------------------------------------------------------- esferas propias (paso 1)
+
+@Composable
+private fun DialsSection(connected: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var dials by remember { mutableStateOf<List<com.relojv45.app.watch.JLDials.Dial>?>(null) }
+    var free by remember { mutableStateOf<Long?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    val analysis = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+
+    Section("🛠 Esferas propias · paso 1: copia de seguridad") {
+        Hint("Antes de crear esferas nuestras, la app guarda una copia de las esferas que trae tu reloj (solo LEE, no cambia nada). Las copias quedan en el teléfono y en Descargas/RelojV45. Así, si algo sale mal, se pueden volver a poner.")
+        OutlinedButton(
+            onClick = {
+                busy = true
+                msg = "Leyendo las esferas del reloj…"
+                scope.launch {
+                    val r = WatchManager.exclusive { com.relojv45.app.watch.JLDials.list() }
+                    if (r == null) {
+                        msg = if (!com.relojv45.app.watch.JLDials.isJL()) "Tu reloj no usa el chip JieLi: este método no aplica." else "El reloj no respondió."
+                    } else {
+                        dials = r.first; free = r.second
+                        msg = "${r.first.size} esferas en el reloj" + (r.second?.let { " · espacio libre ${it / 1024} KB" } ?: "")
+                    }
+                    busy = false
+                }
+            },
+            enabled = connected && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Leer esferas del reloj") }
+
+        dials?.forEach { d ->
+            Text("${if (d.inUse) "▶ " else ""}${d.name} · ${d.size / 1024} KB", fontWeight = if (d.inUse) FontWeight.Bold else FontWeight.Normal)
+            analysis[d.name]?.let { Hint(it) }
+        }
+
+        if (!dials.isNullOrEmpty()) {
+            Button(
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        var ok = 0
+                        val list = dials.orEmpty()
+                        list.forEachIndexed { i, d ->
+                            msg = "Copiando ${d.name} (${i + 1}/${list.size})…"
+                            val (file, text) = WatchManager.exclusive {
+                                com.relojv45.app.watch.JLDials.backup(context, d) { p -> msg = "Copiando ${d.name} (${i + 1}/${list.size})… $p%" }
+                            }
+                            analysis[d.name] = if (file != null) { ok++; "$text · " + com.relojv45.app.watch.JLDials.analyze(file) } else text
+                            file?.let { WatchManager.log("Análisis ${d.name}: " + com.relojv45.app.watch.JLDials.analyze(it)) }
+                        }
+                        msg = "Copia terminada: $ok de ${list.size} esferas guardadas. Mándame una captura de esta lista."
+                        busy = false
+                    }
+                },
+                enabled = connected && !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (busy) "Trabajando…" else "💾 Hacer copia de seguridad de todas") }
+        }
+        if (msg.isNotEmpty()) Hint(msg)
     }
 }
