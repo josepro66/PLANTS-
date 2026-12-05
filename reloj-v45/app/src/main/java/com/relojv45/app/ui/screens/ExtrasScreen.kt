@@ -1,0 +1,386 @@
+package com.relojv45.app.ui.screens
+
+import android.Manifest
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.health.connect.client.PermissionController
+import com.relojv45.app.BuildConfig
+import com.relojv45.app.data.Prefs
+import com.relojv45.app.service.CallControl
+import com.relojv45.app.service.City
+import com.relojv45.app.service.HealthSync
+import com.relojv45.app.service.Weather
+import com.relojv45.app.ui.Hint
+import com.relojv45.app.ui.NumberField
+import com.relojv45.app.ui.Section
+import com.relojv45.app.ui.SwitchRow
+import com.relojv45.app.ui.Verde
+import com.relojv45.app.watch.Conn
+import com.relojv45.app.watch.WatchAlarm
+import com.relojv45.app.watch.WatchManager
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private val DAYS = listOf("L", "M", "X", "J", "V", "S", "D")
+
+private fun ago(t: Long): String =
+    if (t <= 0L) "nunca" else SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).format(Date(t))
+
+@Composable
+fun ExtrasScreen() {
+    val conn by WatchManager.conn.collectAsState()
+    val connected = conn == Conn.CONECTADO
+
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        AlarmsSection(connected)
+        WeatherSection(connected)
+        MusicCallsSection()
+        HealthSection()
+        ScreenSection(connected)
+    }
+}
+
+// ---------------------------------------------------------------- alarmas
+
+@Composable
+private fun AlarmsSection(connected: Boolean) {
+    val scope = rememberCoroutineScope()
+    var alarms by remember { mutableStateOf<List<WatchAlarm>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<WatchAlarm?>(null) }
+    var error by remember { mutableStateOf("") }
+
+    fun run(block: suspend () -> List<WatchAlarm>?) {
+        busy = true
+        scope.launch {
+            val r = block()
+            if (r != null) {
+                alarms = r
+                error = ""
+            } else {
+                error = "El reloj no contestó. Prueba otra vez."
+            }
+            busy = false
+        }
+    }
+
+    LaunchedEffect(connected) {
+        if (connected && alarms == null) run { WatchManager.readAlarms() }
+    }
+
+    Section("Alarmas del reloj") {
+        if (!connected) Hint("Conecta el reloj para ver sus alarmas.")
+        alarms?.let { list ->
+            if (list.isEmpty()) Hint("No hay alarmas.")
+            list.forEach { a ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        TextButton(onClick = { editing = a }, enabled = connected && !busy) {
+                            Text(
+                                String.format(Locale.US, "%02d:%02d", a.hour, a.minute),
+                                style = MaterialTheme.typography.headlineSmall,
+                            )
+                        }
+                        Hint(repeatLabel(a.repeat))
+                    }
+                    Switch(
+                        checked = a.enabled,
+                        enabled = connected && !busy,
+                        onCheckedChange = { on -> run { WatchManager.saveAlarm(a.copy(enabled = on), list) } },
+                    )
+                    IconButton(onClick = { run { WatchManager.deleteAlarm(a, list) } }, enabled = connected && !busy) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Borrar")
+                    }
+                }
+            }
+        }
+        if (error.isNotEmpty()) Hint(error)
+        Row {
+            Button(
+                onClick = { editing = WatchAlarm(-1, 7, 0, "1111100") },
+                enabled = connected && !busy,
+                modifier = Modifier.weight(1f),
+            ) { Text("Nueva alarma") }
+            Spacer(Modifier.width(8.dp))
+            OutlinedButton(
+                onClick = { run { WatchManager.readAlarms() } },
+                enabled = connected && !busy,
+                modifier = Modifier.weight(1f),
+            ) { Text(if (busy) "…" else "Leer del reloj") }
+        }
+    }
+
+    editing?.let { a ->
+        AlarmDialog(
+            initial = a,
+            onDismiss = { editing = null },
+            onSave = { edited ->
+                editing = null
+                run { WatchManager.saveAlarm(edited, alarms.orEmpty()) }
+            },
+        )
+    }
+}
+
+private fun repeatLabel(r: String): String = when {
+    r == "1111111" -> "Todos los días"
+    r == "1111100" -> "De lunes a viernes"
+    r == "0000011" -> "Fines de semana"
+    !r.contains('1') -> "Una vez"
+    else -> r.mapIndexedNotNull { i, c -> if (c == '1') DAYS.getOrNull(i) else null }.joinToString(" ")
+}
+
+@Composable
+private fun AlarmDialog(initial: WatchAlarm, onDismiss: () -> Unit, onSave: (WatchAlarm) -> Unit) {
+    var hour by remember { mutableIntStateOf(initial.hour) }
+    var minute by remember { mutableIntStateOf(initial.minute) }
+    var repeat by remember { mutableStateOf(initial.repeat.padEnd(7, '0').take(7)) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (initial.id < 0) "Nueva alarma" else "Editar alarma") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row {
+                    NumberField("Hora", hour, Modifier.weight(1f)) { hour = it.coerceIn(0, 23) }
+                    Spacer(Modifier.width(8.dp))
+                    NumberField("Minuto", minute, Modifier.weight(1f)) { minute = it.coerceIn(0, 59) }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    DAYS.forEachIndexed { i, d ->
+                        FilterChip(
+                            selected = repeat[i] == '1',
+                            onClick = {
+                                val chars = repeat.toCharArray()
+                                chars[i] = if (chars[i] == '1') '0' else '1'
+                                repeat = String(chars)
+                            },
+                            label = { Text(d) },
+                        )
+                    }
+                }
+                Hint(repeatLabel(repeat))
+                if (!WatchManager.info.value.alarm2) Hint("Tu reloj usa alarmas diarias simples (máximo 3).")
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(initial.copy(hour = hour, minute = minute, repeat = repeat, enabled = true)) }) {
+                Text("Guardar")
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
+    )
+}
+
+// ---------------------------------------------------------------- clima
+
+@Composable
+private fun WeatherSection(connected: Boolean) {
+    val scope = rememberCoroutineScope()
+    val info by WatchManager.info.collectAsState()
+    var enabled by remember { mutableStateOf(Prefs.weatherEnabled) }
+    var query by remember { mutableStateOf(Prefs.weatherCity) }
+    var results by remember { mutableStateOf<List<City>>(emptyList()) }
+    var status by remember { mutableStateOf("") }
+    var city by remember { mutableStateOf(Prefs.weatherCity) }
+
+    Section("Clima en el reloj") {
+        if (connected && !info.weather) Hint("Tu reloj no anuncia la función de clima; puedes probar igualmente.")
+        SwitchRow("Enviar el pronóstico cada 2 horas", enabled) {
+            enabled = it
+            Prefs.weatherEnabled = it
+        }
+        if (city.isNotBlank()) Hint("Ciudad: $city · último envío: ${ago(Prefs.weatherLastSent)}")
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(query, { query = it.take(40) }, label = { Text("Ciudad") }, singleLine = true, modifier = Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
+            Button(
+                onClick = {
+                    status = "Buscando…"
+                    scope.launch {
+                        results = runCatching { Weather.searchCity(query) }.getOrElse {
+                            status = "Sin internet o sin respuesta"
+                            emptyList()
+                        }
+                        if (results.isEmpty() && status == "Buscando…") status = "No se encontró"
+                        if (results.isNotEmpty()) status = ""
+                    }
+                },
+                enabled = query.isNotBlank(),
+            ) { Text("Buscar") }
+        }
+        results.forEach { c ->
+            TextButton(onClick = {
+                Prefs.weatherCity = c.name
+                Prefs.weatherLat = c.lat
+                Prefs.weatherLon = c.lon
+                Prefs.weatherEnabled = true
+                Prefs.weatherLastSent = 0L
+                enabled = true
+                city = c.name
+                query = c.name
+                results = emptyList()
+                status = "Enviando…"
+                scope.launch { status = if (Weather.update(force = true)) "Enviado ✓" else "No se pudo enviar (¿reloj conectado?)" }
+            }, modifier = Modifier.fillMaxWidth()) {
+                Text("${c.name} — ${c.detail}")
+            }
+        }
+        OutlinedButton(
+            onClick = {
+                status = "Enviando…"
+                scope.launch { status = if (Weather.update(force = true)) "Enviado ✓" else "No se pudo enviar" }
+            },
+            enabled = connected && city.isNotBlank() && enabled,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Enviar ahora") }
+        if (status.isNotEmpty()) Hint(status)
+        Hint("Datos de Open-Meteo (gratis, sin cuenta).")
+    }
+}
+
+// ---------------------------------------------------------------- musica y llamadas
+
+@Composable
+private fun MusicCallsSection() {
+    val context = LocalContext.current
+    var calls by remember { mutableStateOf(Prefs.callControlEnabled && CallControl.hasPermission(context)) }
+    val permLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        calls = ok
+        Prefs.callControlEnabled = ok
+    }
+    Section("Música y llamadas") {
+        Hint(
+            "Los botones de música del reloj controlan lo que suene en el teléfono (Spotify, YouTube Music…): " +
+                "pausa, siguiente, anterior y volumen. " +
+                if (BuildConfig.REENVIO_AVISOS) "El título de la canción se muestra en el reloj." else
+                    "Para ver el título de la canción en el reloj hace falta la versión completa.",
+        )
+        SwitchRow("Colgar y contestar llamadas desde el reloj", calls) { on ->
+            if (on && !CallControl.hasPermission(context)) {
+                permLauncher.launch(Manifest.permission.ANSWER_PHONE_CALLS)
+            } else {
+                calls = on
+                Prefs.callControlEnabled = on
+            }
+        }
+        Hint("Silenciar el timbre funciona siempre.")
+    }
+}
+
+// ---------------------------------------------------------------- health connect
+
+@Composable
+private fun HealthSection() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val available = remember { HealthSync.available(context) }
+    var granted by remember { mutableStateOf(false) }
+    var enabled by remember { mutableStateOf(Prefs.healthConnectEnabled) }
+    var autoSync by remember { mutableStateOf(Prefs.autoSyncEnabled) }
+    var status by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) { if (available) granted = HealthSync.hasPermissions(context) }
+
+    val launcher = rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()) { set ->
+        granted = set.containsAll(HealthSync.PERMISSIONS)
+        enabled = granted
+        Prefs.healthConnectEnabled = granted
+        status = if (granted) "Permiso concedido ✓" else "Sin permiso"
+    }
+
+    Section("Sincronización automática") {
+        SwitchRow("Leer el historial del reloj cada 3 horas", autoSync) { autoSync = it; Prefs.autoSyncEnabled = it }
+        Hint("Última: ${ago(Prefs.lastAutoSync)}. Así no pierdes datos aunque el reloj solo guarde unos días.")
+        if (!available) {
+            Hint("Health Connect no está disponible en este teléfono.")
+            OutlinedButton(onClick = {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.google.android.apps.healthdata")))
+            }, modifier = Modifier.fillMaxWidth()) { Text("Instalar Health Connect") }
+        } else {
+            SwitchRow("Copiar a Health Connect (Google Fit, etc.)", enabled && granted) { on ->
+                if (on && !granted) {
+                    launcher.launch(HealthSync.PERMISSIONS)
+                } else {
+                    enabled = on
+                    Prefs.healthConnectEnabled = on
+                }
+            }
+            if (granted) Text("Permiso concedido ✓", color = Verde)
+            Hint("Pasos, pulso y sueño. Última exportación: ${ago(Prefs.lastHealthExport)}")
+            OutlinedButton(
+                onClick = {
+                    status = "Exportando…"
+                    scope.launch {
+                        val n = HealthSync.export(context)
+                        status = if (n >= 0) "$n registros exportados" else "Falló (mira el registro técnico)"
+                    }
+                },
+                enabled = granted,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Exportar ahora") }
+        }
+        if (status.isNotEmpty()) Hint(status)
+    }
+}
+
+// ---------------------------------------------------------------- pantalla
+
+@Composable
+private fun ScreenSection(connected: Boolean) {
+    Section("Pantalla del reloj") {
+        Hint("Cuánto tiempo se queda encendida la pantalla (si tu reloj lo permite).")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf(5, 8, 10, 15, 20).forEach { s ->
+                FilterChip(selected = false, onClick = { WatchManager.setScreenOnTime(s) }, enabled = connected, label = { Text("$s s") })
+            }
+        }
+    }
+}

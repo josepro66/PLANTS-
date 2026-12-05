@@ -16,9 +16,20 @@ sin cuentas, sin nube y sin publicidad.
 | **Medir** | Pulso, oxígeno en sangre (SpO2) y presión arterial **en vivo** (si el reloj lo admite), con parada automática |
 | **Historial** | Lee del reloj el sueño y el pulso/pasos de cada media hora, los **guarda en el teléfono** (el reloj solo guarda ~3 días), gráficas por día y **exportación a CSV** (Excel / Google Sheets) |
 | **Avisos** | Reenvía al reloj las notificaciones de **cualquier app** (WhatsApp, Telegram, Instagram, Gmail, llamadas, SMS, bancos…), con interruptor por app, horario "no molestar" y envío de mensajes personalizados |
-| **Ajustes** | Perfil (para calorías), reloj en español, girar muñeca, aviso de sedentarismo, alarma de pulso, conexión, registro técnico y ayuda para que HyperOS no cierre la app |
+| **Extras** | **Alarmas** del reloj (crear, editar, días de la semana), **clima** en el reloj (Open-Meteo, cada 2 h), control de **música** y **llamadas** desde el reloj, sincronización automática y **Health Connect**, tiempo de pantalla |
+| **Ajustes** | Perfil (para calorías), reloj en español, girar muñeca, aviso de sedentarismo, alarma de pulso, conexión, **vincular como reloj del sistema**, alertas en el teléfono, registro técnico y ayuda para que HyperOS no cierre la app |
 
 Además:
+- **Conexión blindada**: si el intento de conexión se queda a medias (35 s) o el reloj deja de contestar
+  (comprobación cada 4 min), se reinicia la conexión desde cero; reacciona al encender/apagar el Bluetooth.
+- **Reloj del sistema (CompanionDeviceManager)**: Android despierta la app cuando el reloj aparece
+  cerca y la exime de las restricciones de segundo plano, como las apps oficiales de Xiaomi/Samsung/Garmin.
+- **Aviso si HBand sigue instalada** (le roba la conexión al reloj) y contador de desconexiones.
+- **Antipérdida**: el teléfono avisa si el reloj lleva 3 minutos sin conexión. Aviso de batería baja del reloj.
+- **Música**: los botones del reloj controlan Spotify/YouTube Music; en la versión completa el reloj muestra la canción.
+- **Llamadas**: colgar, contestar o silenciar desde el reloj (opcional).
+- **Health Connect**: pasos, pulso y sueño pasan a Google Fit y demás apps de salud.
+- **Registro técnico persistente** (sobrevive a reinicios) para diagnosticar cortes.
 - **Reconexión automática** con espera creciente si el reloj se aleja o se apaga el Bluetooth.
 - **Servicio en segundo plano** (notificación fija discreta) para seguir conectado con la pantalla apagada; se reinicia al encender el teléfono.
 - **Buscar teléfono desde el reloj**: el teléfono suena aunque esté en silencio.
@@ -48,8 +59,10 @@ Después de instalar:
 2. Toca tu V45 en la lista. Al conectar pasará a la pantalla principal.
 3. (Versión completa) En **Avisos** → **Dar acceso a notificaciones** → activa "Reloj V45".
    Después pulsa **Activar en el reloj todos los tipos de aviso**.
-4. En **Ajustes** → sección "Que no se desconecte (HyperOS)": quita la restricción de batería
-   y activa **Inicio automático**.
+4. En **Ajustes** → sección "Que no se desconecte (HyperOS)": quita la restricción de batería,
+   activa **Inicio automático**, bloquea la app en Recientes (candado) y pulsa
+   **Vincular como reloj del sistema** (con la ubicación activada).
+5. **Desinstala HBand**: aunque no la abras, su servicio en segundo plano puede quitarle el reloj a esta app.
 
 Cada vez que se cambia el código de `reloj-v45/`, GitHub Actions compila un APK nuevo y
 reemplaza el de Releases. Se instala **encima** del anterior y no pierdes tus datos.
@@ -72,6 +85,11 @@ reloj-v45/
 │   ├── service/NotificationForwarder.kt  # Reenvio de notificaciones
 │   ├── service/WatchService.kt    # Mantiene la conexion en segundo plano
 │   ├── service/FindPhoneAlarm.kt  # "Buscar telefono" desde el reloj
+│   ├── service/CompanionHelper.kt # Vincular como dispositivo complementario (CompanionService)
+│   ├── service/Weather.kt         # Clima de Open-Meteo -> reloj
+│   ├── service/HealthSync.kt      # Exportacion a Health Connect
+│   ├── service/AutoTasks.kt       # Clima + sincronizacion automatica
+│   ├── service/MediaBridge.kt / CallControl.kt / PhoneAlerts.kt
 │   ├── data/                      # Preferencias e historial local (JSON por dia)
 │   └── ui/                        # Pantallas en Jetpack Compose
 └── tools/descargar_sdk.sh         # Descarga el SDK oficial (version fijada)

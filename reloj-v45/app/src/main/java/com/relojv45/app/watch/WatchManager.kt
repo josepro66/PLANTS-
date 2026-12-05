@@ -1,8 +1,13 @@
 package com.relojv45.app.watch
 
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothManager
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.text.format.DateFormat
 import com.inuker.bluetooth.library.Code
 import com.inuker.bluetooth.library.Constants
@@ -12,12 +17,18 @@ import com.relojv45.app.data.HalfHour
 import com.relojv45.app.data.HistoryStore
 import com.relojv45.app.data.Prefs
 import com.relojv45.app.data.SleepNight
+import com.relojv45.app.service.AutoTasks
+import com.relojv45.app.service.CallControl
 import com.relojv45.app.service.FindPhoneAlarm
+import com.relojv45.app.service.MediaBridge
+import com.relojv45.app.service.PhoneAlerts
 import com.veepoo.protocol.VPOperateManager
 import com.veepoo.protocol.listener.base.IABleConnectStatusListener
 import com.veepoo.protocol.listener.base.IBleWriteResponse
 import com.veepoo.protocol.listener.base.IConnectResponse
 import com.veepoo.protocol.listener.base.INotifyResponse
+import com.veepoo.protocol.listener.data.IAlarm2DataListListener
+import com.veepoo.protocol.listener.data.IAlarmDataListener
 import com.veepoo.protocol.listener.data.IBPDetectDataListener
 import com.veepoo.protocol.listener.data.IBatteryDataListener
 import com.veepoo.protocol.listener.data.ICustomSettingDataListener
@@ -28,15 +39,21 @@ import com.veepoo.protocol.listener.data.IHeartDataListener
 import com.veepoo.protocol.listener.data.IHeartWaringDataListener
 import com.veepoo.protocol.listener.data.ILanguageDataListener
 import com.veepoo.protocol.listener.data.ILongSeatDataListener
+import com.veepoo.protocol.listener.data.IMusicControlListener
 import com.veepoo.protocol.listener.data.INightTurnWristeDataListener
 import com.veepoo.protocol.listener.data.IOriginData3Listener
 import com.veepoo.protocol.listener.data.IOriginDataListener
 import com.veepoo.protocol.listener.data.IPersonInfoDataListener
+import com.veepoo.protocol.listener.data.IPhoneListener
 import com.veepoo.protocol.listener.data.IPwdDataListener
 import com.veepoo.protocol.listener.data.ISleepDataListener
 import com.veepoo.protocol.listener.data.ISocialMsgDataListener
 import com.veepoo.protocol.listener.data.ISpo2hDataListener
+import com.veepoo.protocol.listener.data.IScreenLightTimeListener
 import com.veepoo.protocol.listener.data.ISportDataListener
+import com.veepoo.protocol.listener.data.IWeatherStatusDataListener
+import com.veepoo.protocol.model.datas.AlarmData
+import com.veepoo.protocol.model.datas.AlarmData2
 import com.veepoo.protocol.model.datas.DeviceFunctionPackage1
 import com.veepoo.protocol.model.datas.DeviceFunctionPackage2
 import com.veepoo.protocol.model.datas.DeviceFunctionPackage3
@@ -45,6 +62,7 @@ import com.veepoo.protocol.model.datas.DeviceFunctionPackage5
 import com.veepoo.protocol.model.datas.FunctionDeviceSupportData
 import com.veepoo.protocol.model.datas.FunctionSocailMsgData
 import com.veepoo.protocol.model.datas.HRVOriginData
+import com.veepoo.protocol.model.datas.MusicData
 import com.veepoo.protocol.model.datas.OriginData
 import com.veepoo.protocol.model.datas.OriginData3
 import com.veepoo.protocol.model.datas.OriginHalfHourData
@@ -53,6 +71,7 @@ import com.veepoo.protocol.model.datas.PwdData
 import com.veepoo.protocol.model.datas.SleepData
 import com.veepoo.protocol.model.datas.Spo2hOriginData
 import com.veepoo.protocol.model.datas.TimeData
+import com.veepoo.protocol.model.datas.weather.WeatherData
 import com.veepoo.protocol.model.enums.EBPDetectModel
 import com.veepoo.protocol.model.enums.EFunctionStatus
 import com.veepoo.protocol.model.enums.EHeartStatus
@@ -60,12 +79,16 @@ import com.veepoo.protocol.model.enums.ELanguage
 import com.veepoo.protocol.model.enums.EPwdStatus
 import com.veepoo.protocol.model.enums.ESex
 import com.veepoo.protocol.model.enums.ESocailMsg
+import com.veepoo.protocol.model.enums.EWeatherType
+import com.veepoo.protocol.model.settings.Alarm2Setting
+import com.veepoo.protocol.model.settings.AlarmSetting
 import com.veepoo.protocol.model.settings.ContentPhoneSetting
 import com.veepoo.protocol.model.settings.ContentSetting
 import com.veepoo.protocol.model.settings.ContentSmsSetting
 import com.veepoo.protocol.model.settings.ContentSocailSetting
 import com.veepoo.protocol.model.settings.HeartWaringSetting
 import com.veepoo.protocol.model.settings.LongSeatSetting
+import com.veepoo.protocol.model.settings.WeatherStatusSetting
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -79,6 +102,7 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
+import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -103,6 +127,18 @@ data class DeviceInfo(
     val findDevice: Boolean = true,
     val heartAlarm: Boolean = false,
     val longSeat: Boolean = false,
+    val alarm2: Boolean = false,
+    val weather: Boolean = false,
+    val music: Boolean = false,
+)
+
+/** Alarma del reloj. [repeat] tiene 7 caracteres '0'/'1' de lunes a domingo (todo '0' = una vez). */
+data class WatchAlarm(
+    val id: Int,
+    val hour: Int,
+    val minute: Int,
+    val repeat: String = "0000000",
+    val enabled: Boolean = true,
 )
 
 data class Actividad(val steps: Int = 0, val km: Double = 0.0, val kcal: Double = 0.0, val updatedAt: String = "")
@@ -170,22 +206,76 @@ object WatchManager {
     private var statusListenerMac: String? = null
     private var socialMsgData: FunctionSocailMsgData? = null
 
+    // Estabilidad: vigilancia de la conexion
+    private var connectWatchdog: Job? = null
+    private var healthJob: Job? = null
+    private var pingFailures = 0
+    private var supportsAlarm2 = false
+    private var supportsWeather = false
+    private var logFile: File? = null
+
     private val writeResponse = IBleWriteResponse { code ->
         if (code != Code.REQUEST_SUCCESS) log("Escritura fallida (código $code)")
     }
 
     fun init(context: Context) {
         appContext = context.applicationContext
+        logFile = File(appContext.filesDir, "registro.txt")
+        // Recupera el registro anterior (sobrevive a reinicios de la app)
+        runCatching {
+            logFile?.takeIf { it.exists() }?.readLines()?.takeLast(300)?.reversed()?.let { _log.value = it }
+        }
         vp.init(appContext)
-        log("SDK listo")
+        log("App iniciada")
+        registerBluetoothReceiver()
     }
 
     fun log(msg: String) {
-        val t = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date())
-        _log.value = (listOf("$t  $msg") + _log.value).take(300)
+        val t = SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).format(Date())
+        val line = "$t  $msg"
+        _log.value = (listOf(line) + _log.value).take(300)
+        runCatching {
+            val f = logFile ?: return@runCatching
+            f.appendText(line + "\n")
+            if (f.length() > 400_000) f.writeText(f.readLines().takeLast(1500).joinToString("\n") + "\n")
+        }
+    }
+
+    /** Reacciona al encender/apagar el Bluetooth del telefono. */
+    private fun registerBluetoothReceiver() {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context, intent: Intent) {
+                when (intent.getIntExtra(BluetoothAdapter.EXTRA_STATE, -1)) {
+                    BluetoothAdapter.STATE_ON -> {
+                        log("Bluetooth encendido: reconectando")
+                        reconnectDelayMs = 5_000L
+                        if (wantConnected || Prefs.mac != null) {
+                            wantConnected = true
+                            scope.launch {
+                                delay(2_000)
+                                doConnect()
+                            }
+                        }
+                    }
+
+                    BluetoothAdapter.STATE_OFF -> {
+                        log("Bluetooth apagado")
+                        markDisconnected(countIt = false)
+                    }
+                }
+            }
+        }
+        ContextCompat.registerReceiver(
+            appContext,
+            receiver,
+            IntentFilter(BluetoothAdapter.ACTION_STATE_CHANGED),
+            ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
     }
 
     val isConnected: Boolean get() = _conn.value == Conn.CONECTADO
+
+    internal fun appContextForTasks(): Context = appContext
 
     fun bluetoothOn(): Boolean {
         val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
@@ -261,6 +351,16 @@ object WatchManager {
         _conn.value = Conn.CONECTANDO
         log("Conectando con ${Prefs.deviceName} ($mac)…")
 
+        // Si en 35 s no quedo verificada, se reinicia el intento (evita quedarse "Conectando…" para siempre)
+        connectWatchdog?.cancel()
+        connectWatchdog = scope.launch {
+            delay(35_000)
+            if (_conn.value == Conn.CONECTANDO || _conn.value == Conn.VERIFICANDO) {
+                log("La conexión se quedó a medias: reiniciando")
+                hardReset()
+            }
+        }
+
         if (statusListenerMac != mac) {
             vp.registerConnectStatusListener(mac, connectStatusListener)
             statusListenerMac = mac
@@ -276,7 +376,7 @@ object WatchManager {
                     log("Bluetooth conectado" + if (isOad) " (modo actualización)" else "")
                 } else {
                     log("No se pudo conectar (código $code)")
-                    _conn.value = Conn.DESCONECTADO
+                    markDisconnected(countIt = false)
                     scheduleReconnect()
                 }
             },
@@ -286,6 +386,7 @@ object WatchManager {
                     verifyPassword()
                 } else {
                     log("Canal de datos no disponible (código $state)")
+                    hardReset()
                 }
             },
         )
@@ -294,10 +395,63 @@ object WatchManager {
     private val connectStatusListener = object : IABleConnectStatusListener() {
         override fun onConnectStatusChanged(mac: String?, status: Int) {
             if (status == Constants.STATUS_DISCONNECTED) {
-                log("Reloj desconectado")
-                _conn.value = Conn.DESCONECTADO
-                _live.value = LiveReading()
+                val since = Prefs.connectedSince
+                val mins = if (since > 0) (System.currentTimeMillis() - since) / 60_000 else -1
+                log("Reloj desconectado" + if (mins >= 0) " (estuvo conectado $mins min)" else "")
+                markDisconnected(countIt = true)
                 scheduleReconnect()
+            }
+        }
+    }
+
+    /** Pasa a "desconectado" y limpia todo lo que dependia de la conexion. */
+    private fun markDisconnected(countIt: Boolean) {
+        val wasConnected = _conn.value == Conn.CONECTADO
+        _conn.value = Conn.DESCONECTADO
+        _live.value = LiveReading()
+        healthJob?.cancel()
+        connectWatchdog?.cancel()
+        Prefs.connectedSince = 0L
+        if (wasConnected && countIt) {
+            Prefs.countDisconnect()
+            if (wantConnected) PhoneAlerts.scheduleAntiLoss(appContext)
+        }
+    }
+
+    /**
+     * Reinicio completo de la conexion: el SDK a veces se queda "colgado" tras horas en
+     * segundo plano (issue #41 del SDK oficial) y solo responde tras reconectar desde cero.
+     */
+    private fun hardReset() {
+        val mac = Prefs.mac ?: return
+        log("Reinicio completo de la conexión")
+        runCatching { vp.disconnectWatch(writeResponse) }
+        runCatching { vp.clearCache(mac) }
+        markDisconnected(countIt = false)
+        reconnectDelayMs = 5_000L
+        scheduleReconnect()
+    }
+
+    /** Comprueba cada 4 minutos que el reloj sigue respondiendo de verdad. */
+    private fun startHealthCheck() {
+        healthJob?.cancel()
+        pingFailures = 0
+        healthJob = scope.launch {
+            while (true) {
+                delay(4 * 60_000L)
+                if (!isConnected) break
+                // No molestar si hay una medicion o una sincronizacion en marcha
+                if (_live.value.measure != null || _syncProgress.value != null || mutex.isLocked) continue
+                if (readBattery()) {
+                    pingFailures = 0
+                } else {
+                    pingFailures++
+                    log("El reloj no responde ($pingFailures/2)")
+                    if (pingFailures >= 2) {
+                        hardReset()
+                        break
+                    }
+                }
             }
         }
     }
@@ -349,6 +503,13 @@ object WatchManager {
                         heartAlarm = f.heartWaring.has(),
                         longSeat = f.longseat.has(),
                     )
+                    supportsAlarm2 = f.alarm2.has()
+                    supportsWeather = f.weatherFunction.has()
+                    _info.value = _info.value.copy(
+                        alarm2 = supportsAlarm2,
+                        weather = supportsWeather,
+                        music = f.musicStyle > 0,
+                    )
                 }
 
                 override fun onDeviceFunctionPackage1Report(p: DeviceFunctionPackage1) {}
@@ -379,8 +540,29 @@ object WatchManager {
     private fun onVerified() {
         if (_conn.value == Conn.CONECTADO) return
         _conn.value = Conn.CONECTADO
+        connectWatchdog?.cancel()
         reconnectDelayMs = 5_000L
+        Prefs.connectedSince = System.currentTimeMillis()
+        PhoneAlerts.cancelAntiLoss(appContext)
         log("Conectado y verificado. Firmware ${_info.value.firmware}")
+        startHealthCheck()
+        vp.settingMusicControlListener(musicListener)
+        vp.settingPhoneListener(object : IPhoneListener {
+            override fun rejectPhone() {
+                log("El reloj pide colgar la llamada")
+                CallControl.reject(appContext)
+            }
+
+            override fun cliencePhone() {
+                log("El reloj pide silenciar la llamada")
+                CallControl.silence(appContext)
+            }
+
+            override fun appAnswerCall() {
+                log("El reloj pide contestar la llamada")
+                CallControl.answer(appContext)
+            }
+        })
         vp.settingFindPhoneListener(object : IFindPhonelistener {
             override fun findPhone() {
                 log("El reloj está buscando el teléfono")
@@ -395,6 +577,7 @@ object WatchManager {
             delay(1_500)
             syncPersonInfo()
             refresh()
+            AutoTasks.onConnected()
         }
     }
 
@@ -405,7 +588,15 @@ object WatchManager {
         if (_conn.value != Conn.DESCONECTADO) {
             vp.disconnectWatch(writeResponse)
         }
-        _conn.value = Conn.DESCONECTADO
+        markDisconnected(countIt = false)
+    }
+
+    /** Desconecta sin olvidar la intencion de estar conectado (para vincular como complementario). */
+    fun pauseForPairing() {
+        reconnectJob?.cancel()
+        wantConnected = false
+        if (_conn.value != Conn.DESCONECTADO) vp.disconnectWatch(writeResponse)
+        markDisconnected(countIt = false)
     }
 
     fun forget() {
@@ -456,14 +647,18 @@ object WatchManager {
         readSteps()
     }
 
-    private suspend fun readBattery() {
+    /** Lee la bateria del reloj. Devuelve false si el reloj no contesta (sirve de "ping"). */
+    private suspend fun readBattery(): Boolean {
         val b = call<com.veepoo.protocol.model.datas.BatteryData>("Batería") { done ->
             vp.readBattery(writeResponse, IBatteryDataListener { done(it) })
-        } ?: return
+        } ?: return false
         _battery.value = when {
             b.isPercent -> "${b.batteryPercent}%"
             else -> "${b.batteryLevel}/4"
         }
+        val percent = if (b.isPercent) b.batteryPercent else b.batteryLevel * 25
+        PhoneAlerts.checkLowBattery(appContext, percent)
+        return true
     }
 
     private suspend fun readSteps() {
@@ -769,6 +964,173 @@ object WatchManager {
                 vp.settingHeartWarning(writeResponse, IHeartWaringDataListener { done(it) }, HeartWaringSetting(high, low, enabled))
             }
             log(if (r != null) "Alarma de pulso guardada" else "No se pudo guardar la alarma de pulso")
+        }
+    }
+
+    // ------------------------------------------------------------------ musica
+
+    private val musicListener = object : IMusicControlListener {
+        override fun nextMusic() = MediaBridge.next(appContext)
+        override fun previousMusic() = MediaBridge.previous(appContext)
+        override fun pauseAndPlayMusic() = MediaBridge.playPause(appContext)
+        override fun pauseMusic() = MediaBridge.pause(appContext)
+        override fun playMusic() = MediaBridge.play(appContext)
+        override fun voiceUp() = MediaBridge.volumeUp(appContext)
+        override fun voiceDown() = MediaBridge.volumeDown(appContext)
+        override fun oprateMusicSuccess() {}
+        override fun oprateMusicFail() {}
+    }
+
+    private var lastMusicKey = ""
+
+    /** Muestra en el reloj la cancion que suena en el telefono. */
+    fun sendMusicInfo(artist: String, title: String, album: String, volumePercent: Int, playing: Boolean) {
+        if (!isConnected) return
+        val key = "$artist|$title|$playing|$volumePercent"
+        if (key == lastMusicKey) return
+        lastMusicKey = key
+        scope.launch {
+            mutex.withLock {
+                if (!isConnected || _live.value.measure != null) return@withLock
+                runCatching {
+                    vp.settingMusicData(
+                        writeResponse,
+                        MusicData(artist.take(30), title.take(40), album.take(30), volumePercent.coerceIn(0, 100), if (playing) 1 else 2),
+                        musicListener,
+                    )
+                }
+                delay(200)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ alarmas
+
+    private var alarm2Raw: List<Alarm2Setting> = emptyList()
+
+    private fun Alarm2Setting.toWatchAlarm() = WatchAlarm(
+        id = alarmId,
+        hour = alarmHour,
+        minute = alarmMinute,
+        // El SDK guarda el patron con el lunes a la derecha; la app lo usa con el lunes a la izquierda
+        repeat = (repeatStatus ?: "0000000").padStart(7, '0').takeLast(7).reversed(),
+        enabled = isOpen(),
+    )
+
+    private fun onAlarm2(d: AlarmData2?): List<WatchAlarm>? {
+        val list = d?.alarm2SettingList ?: return null
+        alarm2Raw = list
+        return list.sortedBy { it.alarmHour * 60 + it.alarmMinute }.map { it.toWatchAlarm() }
+    }
+
+    /** Lee las alarmas del reloj (null si no contesta). */
+    suspend fun readAlarms(): List<WatchAlarm>? {
+        if (supportsAlarm2) {
+            return call<List<WatchAlarm>>("Alarmas") { done ->
+                vp.readAlarm2(writeResponse, IAlarm2DataListListener { d -> onAlarm2(d)?.let(done) })
+            }
+        }
+        return call<List<WatchAlarm>>("Alarmas") { done ->
+            vp.readAlarm(writeResponse, IAlarmDataListener { d: AlarmData ->
+                done(d.alarmSettingList.orEmpty().mapIndexed { i, a -> WatchAlarm(i, a.hour, a.minute, "1111111", a.isOpen) })
+            })
+        }
+    }
+
+    private fun unRepeatDateFor(a: WatchAlarm): String {
+        if (a.repeat.contains('1')) return "0000-00-00"
+        val cal = java.util.Calendar.getInstance()
+        val now = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        if (a.hour * 60 + a.minute <= now) cal.add(java.util.Calendar.DAY_OF_MONTH, 1)
+        return SimpleDateFormat("yyyy-MM-dd", Locale.US).format(cal.time)
+    }
+
+    /** Crea o modifica una alarma (id < 0 = nueva). Devuelve la lista actualizada. */
+    suspend fun saveAlarm(a: WatchAlarm, current: List<WatchAlarm>): List<WatchAlarm>? {
+        if (supportsAlarm2) {
+            val sdkRepeat = a.repeat.reversed()
+            val existing = alarm2Raw.firstOrNull { it.alarmId == a.id }
+            return call<List<WatchAlarm>>("Guardar alarma") { done ->
+                val l = IAlarm2DataListListener { d -> onAlarm2(d)?.let(done) }
+                if (a.id < 0 || existing == null) {
+                    vp.addAlarm2(writeResponse, l, Alarm2Setting(a.hour, a.minute, sdkRepeat, 0, unRepeatDateFor(a), a.enabled))
+                } else {
+                    existing.alarmHour = a.hour
+                    existing.alarmMinute = a.minute
+                    existing.repeatStatus = sdkRepeat
+                    existing.unRepeatDate = unRepeatDateFor(a)
+                    existing.setOpen(a.enabled)
+                    vp.modifyAlarm2(writeResponse, l, existing)
+                }
+            }
+        }
+        // Relojes antiguos: 3 alarmas diarias fijas
+        val list = current.toMutableList()
+        val i = list.indexOfFirst { it.id == a.id }
+        if (i >= 0) list[i] = a else if (list.size < 3) list += a.copy(id = list.size) else return null
+        return writeSimpleAlarms(list)
+    }
+
+    suspend fun deleteAlarm(a: WatchAlarm, current: List<WatchAlarm>): List<WatchAlarm>? {
+        if (supportsAlarm2) {
+            val existing = alarm2Raw.firstOrNull { it.alarmId == a.id } ?: return null
+            return call<List<WatchAlarm>>("Borrar alarma") { done ->
+                vp.deleteAlarm2(writeResponse, IAlarm2DataListListener { d -> onAlarm2(d)?.let(done) }, existing)
+            }
+        }
+        return writeSimpleAlarms(current.filterNot { it.id == a.id }.mapIndexed { i, x -> x.copy(id = i) })
+    }
+
+    private suspend fun writeSimpleAlarms(list: List<WatchAlarm>): List<WatchAlarm>? {
+        val padded = list.map { AlarmSetting(it.hour, it.minute, it.enabled) } +
+            List((3 - list.size).coerceAtLeast(0)) { AlarmSetting(0, 0, false) }
+        val r = call<AlarmData>("Guardar alarmas") { done ->
+            vp.settingAlarm(writeResponse, IAlarmDataListener { done(it) }, padded)
+        }
+        return if (r != null) list else null
+    }
+
+    // ------------------------------------------------------------------ clima
+
+    /** Envia el pronostico al reloj. Devuelve true si el reloj lo acepto. */
+    suspend fun sendWeather(data: WeatherData): Boolean {
+        if (!isConnected) return false
+        // Activa el clima en el reloj (en grados C) y despues manda los datos
+        call<Any>("Activar clima", timeoutMs = 5_000) { done ->
+            vp.settingWeatherStatusInfo(writeResponse, WeatherStatusSetting(0, true, EWeatherType.C), IWeatherStatusDataListener { done(it ?: Unit) })
+        }
+        val r = call<Any>("Clima", timeoutMs = 10_000) { done ->
+            vp.settingWeatherData(writeResponse, data, IWeatherStatusDataListener { done(it ?: Unit) })
+        }
+        log(if (r != null) "Clima enviado al reloj (${data.cityName})" else "El reloj no aceptó el clima")
+        return r != null
+    }
+
+    // ------------------------------------------------------------------ pantalla
+
+    fun setScreenOnTime(seconds: Int) {
+        scope.launch {
+            val r = call<Any>("Tiempo de pantalla") { done ->
+                vp.setScreenLightTime(writeResponse, IScreenLightTimeListener { done(it ?: Unit) }, seconds)
+            }
+            log(if (r != null) "Pantalla encendida $seconds s" else "Este reloj no permite cambiar el tiempo de pantalla")
+        }
+    }
+
+    /** Sincroniza el historial y espera a que termine (para las tareas automaticas). */
+    suspend fun syncHistoryNow(): Boolean {
+        if (!isConnected || _syncProgress.value != null) return false
+        _syncProgress.value = "Sincronizando…"
+        return try {
+            val nights = readSleep()
+            nights.forEach { HistoryStore.saveSleep(it) }
+            val halfHours = readHalfHours()
+            halfHours.forEach { (date, items) -> HistoryStore.saveHalfHours(date, items) }
+            log("Sincronización automática: ${nights.size} noches, ${halfHours.size} días")
+            _historyVersion.value++
+            true
+        } finally {
+            _syncProgress.value = null
         }
     }
 }

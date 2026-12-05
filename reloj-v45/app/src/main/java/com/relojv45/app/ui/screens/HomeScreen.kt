@@ -35,6 +35,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
 import com.relojv45.app.data.Prefs
 import com.relojv45.app.service.FindPhoneAlarm
 import com.relojv45.app.ui.Ambar
@@ -98,6 +102,20 @@ fun HomeScreen() {
             ) { Text("Detener alarma del teléfono") }
         }
 
+        if (hbandInstalled(context)) {
+            Section("⚠️ HBand sigue instalada") {
+                Hint(
+                    "Es la causa nº 1 de desconexiones: HBand se queda en segundo plano y le quita el reloj a esta app. " +
+                        "Desinstálala (tus datos ya se guardan aquí).",
+                )
+                Button(
+                    onClick = { context.startActivity(Intent(Intent.ACTION_DELETE, Uri.parse("package:$HBAND"))) },
+                    colors = ButtonDefaults.buttonColors(containerColor = Rojo),
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Desinstalar HBand") }
+            }
+        }
+
         if (conn == Conn.DESCONECTADO) {
             Section("Sin conexión") {
                 Hint("Asegúrate de que HBand esté cerrada y el Bluetooth encendido. La app reintenta sola cada pocos segundos.")
@@ -151,13 +169,27 @@ fun HomeScreen() {
             Hint("Desde el reloj también puedes usar \"Buscar teléfono\": el teléfono sonará aunque esté en silencio.")
         }
 
-        Section("Consejo") {
-            Hint(
-                "Esta app sustituye a HBand. No abras HBand mientras la uses: si HBand se conecta, " +
-                    "esta app pierde la conexión con el reloj.",
-            )
+        Section("Estabilidad") {
+            val since = Prefs.connectedSince
+            if (conn == Conn.CONECTADO && since > 0) {
+                val mins = (System.currentTimeMillis() - since) / 60_000
+                Hint("Conectado sin cortes desde hace " + if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min")
+            }
+            Hint("Desconexiones hoy: ${Prefs.disconnectsToday}")
+            if (!Prefs.companionAssociated) {
+                Hint("Consejo: en Ajustes → \"Vincular como reloj del sistema\" para que Android no cierre la app.")
+            }
         }
     }
+}
+
+private const val HBAND = "com.veepoo.hband"
+
+private fun hbandInstalled(context: Context): Boolean = try {
+    context.packageManager.getPackageInfo(HBAND, 0)
+    true
+} catch (_: PackageManager.NameNotFoundException) {
+    false
 }
 
 @Composable

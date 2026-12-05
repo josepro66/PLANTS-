@@ -16,6 +16,7 @@ import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Widgets
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -33,6 +34,7 @@ import androidx.core.content.ContextCompat
 import com.relojv45.app.data.Prefs
 import com.relojv45.app.service.WatchService
 import com.relojv45.app.ui.screens.ConnectScreen
+import com.relojv45.app.ui.screens.ExtrasScreen
 import com.relojv45.app.ui.screens.HistoryScreen
 import com.relojv45.app.ui.screens.HomeScreen
 import com.relojv45.app.ui.screens.MeasureScreen
@@ -129,6 +131,7 @@ private enum class Tab(val label: String, val icon: ImageVector) {
     MEDIR("Medir", Icons.Filled.Favorite),
     HISTORIAL("Historial", Icons.Filled.BarChart),
     AVISOS("Avisos", Icons.Filled.Notifications),
+    EXTRAS("Extras", Icons.Filled.Widgets),
     AJUSTES("Ajustes", Icons.Filled.Settings),
 }
 
@@ -155,6 +158,7 @@ private fun MainTabs(onForget: () -> Unit) {
                 Tab.MEDIR -> MeasureScreen()
                 Tab.HISTORIAL -> HistoryScreen()
                 Tab.AVISOS -> NotificationsScreen()
+                Tab.EXTRAS -> ExtrasScreen()
                 Tab.AJUSTES -> SettingsScreen(onForget = onForget)
             }
         }

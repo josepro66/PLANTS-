@@ -52,6 +52,7 @@ class WatchService : Service() {
             return
         }
         WatchManager.ensureConnected()
+        if (Prefs.companionAssociated) CompanionHelper.startObserving(this)
 
         scope.launch {
             combine(WatchManager.conn, WatchManager.battery) { c, b -> c to b }.collect { (c, b) ->
@@ -61,7 +62,12 @@ class WatchService : Service() {
         scope.launch {
             while (isActive) {
                 delay(15 * 60_000L)
-                if (WatchManager.isConnected) WatchManager.refresh() else WatchManager.ensureConnected()
+                if (WatchManager.isConnected) {
+                    WatchManager.refresh()
+                    AutoTasks.tick()
+                } else {
+                    WatchManager.ensureConnected()
+                }
             }
         }
     }

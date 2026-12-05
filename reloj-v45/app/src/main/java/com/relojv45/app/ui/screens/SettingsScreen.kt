@@ -3,7 +3,11 @@ package com.relojv45.app.ui.screens
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.PowerManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import android.provider.Settings
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -38,6 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.relojv45.app.BuildConfig
 import com.relojv45.app.data.Prefs
+import com.relojv45.app.service.CompanionHelper
+import com.relojv45.app.ui.Verde
 import com.relojv45.app.ui.Hint
 import com.relojv45.app.ui.NumberField
 import com.relojv45.app.ui.Rojo
@@ -73,6 +79,17 @@ fun SettingsScreen(onForget: () -> Unit) {
     var confirmForget by remember { mutableStateOf(false) }
     var showLog by remember { mutableStateOf(false) }
 
+    var antiLoss by remember { mutableStateOf(Prefs.antiLossEnabled) }
+    var lowBat by remember { mutableStateOf(Prefs.lowBatteryAlert) }
+    var companion by remember { mutableStateOf(CompanionHelper.isAssociated(context)) }
+    var companionMsg by remember { mutableStateOf("") }
+    val companionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
+        if (r.resultCode != android.app.Activity.RESULT_OK) {
+            companionMsg = "Cancelado. Reconectando…"
+            WatchManager.ensureConnected()
+        }
+    }
+
     val pm = context.getSystemService(PowerManager::class.java)
     val batteryFree = pm?.isIgnoringBatteryOptimizations(context.packageName) == true
 
@@ -104,6 +121,41 @@ fun SettingsScreen(onForget: () -> Unit) {
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("2. Abrir ajustes de la app (activa \"Inicio automático\")") }
+            Hint("3. En Recientes, baja la tarjeta de Reloj V45 y toca el candado 🔒.")
+
+            if (CompanionHelper.supported(context)) {
+                if (companion) {
+                    Text("4. Vinculado como reloj del sistema ✓", color = Verde)
+                    Hint("Android despierta la app cuando el reloj está cerca y no la cierra en segundo plano.")
+                } else {
+                    Button(
+                        onClick = {
+                            companionMsg = "Buscando el reloj… (se desconecta un momento; ten la ubicación activada)"
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                CompanionHelper.associate(
+                                    context,
+                                    onPending = { companionLauncher.launch(IntentSenderRequest.Builder(it).build()) },
+                                    onResult = { ok, msg ->
+                                        companion = ok
+                                        companionMsg = msg
+                                    },
+                                )
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("4. Vincular como reloj del sistema") }
+                    Hint("Lo que hacen las apps oficiales de Xiaomi, Samsung o Garmin: Android trata el reloj como tuyo y no mata la conexión.")
+                }
+                if (companionMsg.isNotEmpty()) Hint(companionMsg)
+            }
+            Hint("Desconexiones hoy: ${Prefs.disconnectsToday}" +
+                if (Prefs.lastDisconnectAt > 0) " · última a las " +
+                    java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(Prefs.lastDisconnectAt)) else "")
+        }
+
+        Section("Alertas en el teléfono") {
+            SwitchRow("Avisar si me dejo el reloj (3 min sin conexión)", antiLoss) { antiLoss = it; Prefs.antiLossEnabled = it }
+            SwitchRow("Avisar si la batería del reloj baja del 15 %", lowBat) { lowBat = it; Prefs.lowBatteryAlert = it }
         }
 
         Section("Tu perfil") {

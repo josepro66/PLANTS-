@@ -90,4 +90,67 @@ object Prefs {
     }
 
     fun isAppForwarded(pkg: String): Boolean = appForwardState(pkg) ?: forwardNewApps
+
+    // --- Clima ---
+    var weatherEnabled: Boolean
+        get() = sp.getBoolean("clima", false)
+        set(v) = sp.edit().putBoolean("clima", v).apply()
+    var weatherCity: String
+        get() = sp.getString("clima_ciudad", "") ?: ""
+        set(v) = sp.edit().putString("clima_ciudad", v).apply()
+    var weatherLat: Double
+        get() = sp.getString("clima_lat", "0")?.toDoubleOrNull() ?: 0.0
+        set(v) = sp.edit().putString("clima_lat", v.toString()).apply()
+    var weatherLon: Double
+        get() = sp.getString("clima_lon", "0")?.toDoubleOrNull() ?: 0.0
+        set(v) = sp.edit().putString("clima_lon", v.toString()).apply()
+    var weatherLastSent: Long
+        get() = sp.getLong("clima_ultimo", 0L)
+        set(v) = sp.edit().putLong("clima_ultimo", v).apply()
+
+    // --- Alertas del telefono ---
+    var antiLossEnabled: Boolean
+        get() = sp.getBoolean("antiperdida", true)
+        set(v) = sp.edit().putBoolean("antiperdida", v).apply()
+    var lowBatteryAlert: Boolean
+        get() = sp.getBoolean("bateria_baja", true)
+        set(v) = sp.edit().putBoolean("bateria_baja", v).apply()
+    var lowBatteryNotifiedDay: String
+        get() = sp.getString("bateria_baja_dia", "") ?: ""
+        set(v) = sp.edit().putString("bateria_baja_dia", v).apply()
+
+    // --- Sincronizacion automatica ---
+    var autoSyncEnabled: Boolean
+        get() = sp.getBoolean("auto_sync", true)
+        set(v) = sp.edit().putBoolean("auto_sync", v).apply()
+    var lastAutoSync: Long
+        get() = sp.getLong("auto_sync_ultimo", 0L)
+        set(v) = sp.edit().putLong("auto_sync_ultimo", v).apply()
+    var healthConnectEnabled: Boolean
+        get() = sp.getBoolean("health_connect", false)
+        set(v) = sp.edit().putBoolean("health_connect", v).apply()
+    var lastHealthExport: Long
+        get() = sp.getLong("health_connect_ultimo", 0L)
+        set(v) = sp.edit().putLong("health_connect_ultimo", v).apply()
+
+    // --- Control desde el reloj ---
+    var callControlEnabled: Boolean
+        get() = sp.getBoolean("control_llamadas", false)
+        set(v) = sp.edit().putBoolean("control_llamadas", v).apply()
+
+    // --- Estabilidad de la conexion ---
+    var companionAssociated: Boolean
+        get() = sp.getBoolean("cdm", false)
+        set(v) = sp.edit().putBoolean("cdm", v).apply()
+    private fun dayKey() = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+    val disconnectsToday: Int
+        get() = if (sp.getString("desc_dia", "") == dayKey()) sp.getInt("desc_n", 0) else 0
+    fun countDisconnect() {
+        val n = disconnectsToday + 1
+        sp.edit().putString("desc_dia", dayKey()).putInt("desc_n", n).putLong("desc_ultima", System.currentTimeMillis()).apply()
+    }
+    val lastDisconnectAt: Long get() = sp.getLong("desc_ultima", 0L)
+    var connectedSince: Long
+        get() = sp.getLong("conectado_desde", 0L)
+        set(v) = sp.edit().putLong("conectado_desde", v).apply()
 }

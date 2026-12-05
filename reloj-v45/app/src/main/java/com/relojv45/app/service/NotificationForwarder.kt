@@ -1,7 +1,12 @@
 package com.relojv45.app.service
 
 import android.app.Notification
+import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.media.MediaMetadata
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import com.relojv45.app.data.Prefs
@@ -18,8 +23,55 @@ class NotificationForwarder : NotificationListenerService() {
     private var lastKey = ""
     private var lastTime = 0L
 
+    private var controller: MediaController? = null
+    private var sessionsListener: MediaSessionManager.OnActiveSessionsChangedListener? = null
+
+    private val mediaCallback = object : MediaController.Callback() {
+        override fun onMetadataChanged(metadata: MediaMetadata?) = pushTrack()
+        override fun onPlaybackStateChanged(state: PlaybackState?) = pushTrack()
+    }
+
     override fun onListenerConnected() {
         WatchManager.ensureConnected()
+        // Musica: muestra en el reloj la cancion que suena en el telefono
+        runCatching {
+            val msm = getSystemService(MediaSessionManager::class.java) ?: return@runCatching
+            val me = ComponentName(this, NotificationForwarder::class.java)
+            val l = MediaSessionManager.OnActiveSessionsChangedListener { list -> attach(list?.firstOrNull()) }
+            sessionsListener = l
+            msm.addOnActiveSessionsChangedListener(l, me)
+            attach(msm.getActiveSessions(me).firstOrNull())
+        }.onFailure { WatchManager.log("Sin acceso a la música: ${it.message}") }
+    }
+
+    override fun onListenerDisconnected() {
+        controller?.unregisterCallback(mediaCallback)
+        controller = null
+        sessionsListener?.let { l -> runCatching { getSystemService(MediaSessionManager::class.java)?.removeOnActiveSessionsChangedListener(l) } }
+        sessionsListener = null
+    }
+
+    private fun attach(c: MediaController?) {
+        if (c?.sessionToken == controller?.sessionToken) return
+        controller?.unregisterCallback(mediaCallback)
+        controller = c
+        c?.registerCallback(mediaCallback)
+        pushTrack()
+    }
+
+    private fun pushTrack() {
+        val c = controller ?: return
+        val md = c.metadata ?: return
+        val title = md.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+        if (title.isBlank()) return
+        val playing = c.playbackState?.state == PlaybackState.STATE_PLAYING
+        WatchManager.sendMusicInfo(
+            md.getString(MediaMetadata.METADATA_KEY_ARTIST).orEmpty(),
+            title,
+            md.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty(),
+            MediaBridge.volumePercent(this),
+            playing,
+        )
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification) {
