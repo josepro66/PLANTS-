@@ -228,9 +228,14 @@ object Prefs {
     var chinoToneNumbers: Boolean
         get() = sp.getBoolean("chino_numeros", false)
         set(v) = sp.edit().putBoolean("chino_numeros", v).apply()
-    var chinoFaceDaily: Boolean
-        get() = sp.getBoolean("chino_esfera", false)
-        set(v) = sp.edit().putBoolean("chino_esfera", v).apply()
+    /** Cada cuantos minutos cambia la esfera de chino (0 = nunca, 1440 = cada manana). */
+    var chinoFaceEveryMin: Int
+        get() = sp.getInt("chino_esfera_cada", if (sp.getBoolean("chino_esfera", false)) 1440 else 0)
+        set(v) = sp.edit().putInt("chino_esfera_cada", v).apply()
+    val chinoFaceDaily: Boolean get() = chinoFaceEveryMin > 0
+    var chinoFaceLast: Long
+        get() = sp.getLong("chino_esfera_ultima", 0L)
+        set(v) = sp.edit().putLong("chino_esfera_ultima", v).apply()
     var chinoFaceDay: String
         get() = sp.getString("chino_esfera_dia", "") ?: ""
         set(v) = sp.edit().putString("chino_esfera_dia", v).apply()

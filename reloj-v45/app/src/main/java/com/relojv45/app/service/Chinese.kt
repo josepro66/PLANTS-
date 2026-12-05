@@ -78,19 +78,36 @@ object Chinese {
         Prefs.setChinoBox(i, if (knew) Prefs.chinoBox(i) + 1 else 0)
     }
 
-    /** Llamado cada 15 min por las tareas automaticas. */
-    suspend fun tick(context: Context) {
-        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
-        if (Prefs.chinoOn && hour in Prefs.chinoFrom until Prefs.chinoTo &&
-            System.currentTimeMillis() - Prefs.chinoLast >= Prefs.chinoEveryMin * 60_000L - 60_000L
-        ) sendCard()
+    @Volatile private var faceBusy = false
 
-        if (Prefs.chinoFaceDaily && hour >= 7) {
+    /** Llamado cada minuto por el servicio: tarjetas y cambio de esfera cuando toca. */
+    suspend fun tick(context: Context) {
+        if (!WatchManager.isConnected) return
+        val now = System.currentTimeMillis()
+        val hour = java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY)
+        val inHours = hour in Prefs.chinoFrom until Prefs.chinoTo
+        if (Prefs.chinoOn && inHours && now - Prefs.chinoLast >= Prefs.chinoEveryMin * 60_000L - 30_000L && !faceBusy) sendCard()
+
+        val every = Prefs.chinoFaceEveryMin
+        if (every <= 0 || faceBusy) return
+        val due = if (every >= 1440) {
             val today = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
-            if (Prefs.chinoFaceDay != today) {
-                val r = sendFace(context, pick())
-                if (r.contains("✓")) Prefs.chinoFaceDay = today
+            hour >= 7 && Prefs.chinoFaceDay != today
+        } else {
+            inHours && now - Prefs.chinoFaceLast >= every * 60_000L - 30_000L
+        }
+        if (!due) return
+        faceBusy = true
+        try {
+            val r = sendFace(context, pick())
+            if (r.contains("✓")) {
+                Prefs.chinoFaceLast = System.currentTimeMillis()
+                Prefs.chinoFaceDay = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US).format(java.util.Date())
+            } else {
+                Prefs.chinoFaceLast = System.currentTimeMillis() - (every * 60_000L) / 2 // reintenta a mitad de intervalo
             }
+        } finally {
+            faceBusy = false
         }
     }
 

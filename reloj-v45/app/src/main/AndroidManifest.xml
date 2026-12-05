@@ -49,6 +49,10 @@
         <!-- Para avisar si HBand sigue instalada (le roba la conexion al reloj) -->
         <package android:name="com.veepoo.hband" />
         <package android:name="com.google.android.apps.healthdata" />
+        <!-- Voz del telefono (TextToSpeech) para pronunciar las palabras en chino -->
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
     </queries>
 
     <!-- El SDK declara permisos de almacenamiento antiguos que esta app no usa -->

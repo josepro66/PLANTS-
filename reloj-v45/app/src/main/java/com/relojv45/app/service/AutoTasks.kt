@@ -18,7 +18,6 @@ object AutoTasks {
         try {
             Weather.update()
             morningSummary()
-            runCatching { Chinese.tick(WatchManager.appContextForTasks()) }
             if (!Prefs.chinoFaceDaily) runCatching { com.relojv45.app.watch.Album.maybeRotate(WatchManager.appContextForTasks()) }
             if (Prefs.autoSyncEnabled && System.currentTimeMillis() - Prefs.lastAutoSync > SYNC_EVERY) {
                 if (WatchManager.syncHistoryNow()) {

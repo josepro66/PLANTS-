@@ -1121,7 +1121,7 @@ private fun ChineseSection(connected: Boolean) {
     var to by remember { mutableIntStateOf(Prefs.chinoTo) }
     var quiz by remember { mutableStateOf(Prefs.chinoQuiz) }
     var nums by remember { mutableStateOf(Prefs.chinoToneNumbers) }
-    var daily by remember { mutableStateOf(Prefs.chinoFaceDaily) }
+    var faceEvery by remember { mutableIntStateOf(Prefs.chinoFaceEveryMin) }
     var current by remember { mutableIntStateOf(Prefs.chinoLastWord.takeIf { it in words.indices } ?: com.relojv45.app.service.Chinese.pick()) }
     var learned by remember { mutableIntStateOf(com.relojv45.app.service.Chinese.learnedCount()) }
     var busy by remember { mutableStateOf(false) }
@@ -1148,6 +1148,28 @@ private fun ChineseSection(connected: Boolean) {
                 current = com.relojv45.app.service.Chinese.pick()
             }) { Text("✗ No la sabía") }
         }
+        var speaking by remember { mutableStateOf(false) }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = {
+                speaking = true
+                scope.launch {
+                    msg = com.relojv45.app.service.ChineseVoice.speak(context, w.hanzi, onWatch = false)
+                    speaking = false
+                }
+            }, enabled = !speaking) { Text("🔊 Escuchar") }
+            Button(onClick = {
+                speaking = true
+                msg = "Abriendo el audio del reloj…"
+                scope.launch {
+                    msg = com.relojv45.app.service.ChineseVoice.speak(context, w.hanzi, onWatch = true)
+                    speaking = false
+                }
+            }, enabled = !speaking) { Text("⌚🔊 Escuchar en el reloj") }
+        }
+        OutlinedButton(onClick = {
+            msg = "Conectando el audio del reloj…"
+            WatchManager.connectCallAudio { msg = it }
+        }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Conectar audio del reloj (una vez)") }
         OutlinedButton(
             onClick = {
                 com.relojv45.app.service.Chinese.sendCard(current)
@@ -1160,7 +1182,7 @@ private fun ChineseSection(connected: Boolean) {
         SwitchRow("Mandarme palabras al reloj solas", on) { on = it; Prefs.chinoOn = it }
         if (on) {
             Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
-                listOf("30 min" to 30, "1 h" to 60, "2 h" to 120, "3 h" to 180).forEach { (l, m) ->
+                listOf("5 min" to 5, "15 min" to 15, "30 min" to 30, "1 h" to 60, "2 h" to 120).forEach { (l, m) ->
                     FilterChip(selected = every == m, onClick = { every = m; Prefs.chinoEveryMin = m }, label = { Text("Cada $l") })
                 }
             }
@@ -1215,8 +1237,14 @@ private fun ChineseSection(connected: Boolean) {
             enabled = connected && !busy,
             modifier = Modifier.fillMaxWidth(),
         ) { Text(if (busy) "Enviando…" else "Poner esta palabra como esfera") }
-        SwitchRow("Palabra nueva en la esfera cada mañana", daily) { daily = it; Prefs.chinoFaceDaily = it }
-        if (daily) Hint("Cada día a partir de las 7:00 la esfera cambia a una palabra nueva (mientras esté activo, el álbum de fotos no rota).")
+        Text("Cambiar la palabra de la esfera sola", fontWeight = FontWeight.SemiBold)
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            listOf("No" to 0, "30 min" to 30, "1 h" to 60, "3 h" to 180, "Cada mañana" to 1440).forEach { (l, m) ->
+                FilterChip(selected = faceEvery == m, onClick = { faceEvery = m; Prefs.chinoFaceEveryMin = m; Prefs.chinoFaceLast = 0L }, label = { Text(l) })
+            }
+        }
+        if (faceEvery in 1..59) Hint("⚠ Cada cambio de esfera tarda 1–2 min por Bluetooth y escribe en la memoria del reloj: cada 30 min gasta bastante batería. Recomendado: cada 1 h o más.")
+        if (faceEvery > 0) Hint("Solo cambia en tu horario de estudio (o cada mañana desde las 7:00). Mientras esté activo, el álbum de fotos no rota.")
         if (msg.isNotEmpty()) Hint(msg)
     }
 }

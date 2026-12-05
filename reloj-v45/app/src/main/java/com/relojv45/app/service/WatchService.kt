@@ -60,6 +60,13 @@ class WatchService : Service() {
             }
         }
         scope.launch {
+            // Estudiar chino: revisa cada minuto si toca mandar palabra o cambiar la esfera
+            while (isActive) {
+                delay(60_000L)
+                runCatching { Chinese.tick(applicationContext) }
+            }
+        }
+        scope.launch {
             while (isActive) {
                 delay(15 * 60_000L)
                 if (WatchManager.isConnected) {
