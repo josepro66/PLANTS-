@@ -55,6 +55,10 @@ import com.veepoo.protocol.listener.data.ISleepDataListener
 import com.veepoo.protocol.listener.data.ISocialMsgDataListener
 import com.veepoo.protocol.listener.data.ISpo2hDataListener
 import com.veepoo.protocol.listener.data.IScreenLightTimeListener
+import com.veepoo.protocol.listener.data.IScreenLightListener
+import com.veepoo.protocol.model.datas.ScreenLightData
+import com.veepoo.protocol.model.enums.EScreenLight
+import com.veepoo.protocol.model.settings.ScreenSetting
 import com.veepoo.protocol.listener.data.ISportDataListener
 import com.veepoo.protocol.listener.data.IWeatherStatusDataListener
 import com.veepoo.protocol.model.datas.AlarmData
@@ -1155,6 +1159,35 @@ object WatchManager {
         }
     }
 
+    /** Brillo actual del reloj, o null si no lo permite. */
+    suspend fun readBrightness(): WatchBrightness? {
+        val d = call<ScreenLightData>("Leer brillo") { done ->
+            vp.readScreenLight(writeResponse, IScreenLightListener { done(it) })
+        } ?: return null
+        val s = d.screenSetting ?: return null
+        if (d.status == EScreenLight.READ_FAIL) return null
+        return WatchBrightness.from(s).also { brightness = it; log("Brillo del reloj: $s") }
+    }
+
+    /** Cambia el brillo. day = resto del día, night = franja nocturna. */
+    suspend fun setBrightness(b: WatchBrightness): Boolean {
+        val setting = if (b.auto == 0) {
+            ScreenSetting(b.nightFromH, b.nightFromM, b.nightToH, b.nightToM, b.night, b.day)
+        } else {
+            ScreenSetting(b.nightFromH, b.nightFromM, b.nightToH, b.nightToM, b.night, b.day, if (b.autoOn) 1 else 2)
+        }
+        val d = call<ScreenLightData>("Brillo") { done ->
+            vp.settingScreenLight(writeResponse, IScreenLightListener { done(it) }, setting)
+        }
+        val ok = d != null && d.status != EScreenLight.SETTING_FAIL
+        if (ok) brightness = b
+        log(if (ok) "Brillo: día ${b.day}/${b.max}, noche ${b.night}/${b.max}${if (b.autoOn) " (automático)" else ""}" else "El reloj no aceptó el brillo")
+        return ok
+    }
+
+    @Volatile var brightness: WatchBrightness? = null
+        private set
+
     /**
      * Deja el reloj configurado de una vez: perfil, espanol, girar muneca, sedentarismo,
      * alarma de pulso y todos los tipos de aviso. Devuelve cuantos ajustes acepto el reloj.
@@ -1457,6 +1490,35 @@ object WatchManager {
             true
         } finally {
             _syncProgress.value = null
+        }
+    }
+}
+
+/** Brillo de la pantalla del reloj: un nivel para la franja nocturna y otro para el resto del día. */
+data class WatchBrightness(
+    val day: Int,
+    val night: Int,
+    val max: Int,
+    val nightFromH: Int = 22,
+    val nightFromM: Int = 0,
+    val nightToH: Int = 7,
+    val nightToM: Int = 0,
+    /** 0 = protocolo antiguo (sin automático), 1 = automático, 2 = manual. */
+    val auto: Int = 0,
+) {
+    val autoOn: Boolean get() = auto == 1
+
+    companion object {
+        fun from(s: ScreenSetting): WatchBrightness {
+            val max = maxOf(s.maxLevel, s.level, s.otherLeverl, 1).let { if (s.maxLevel <= 0) maxOf(it, 4) else it }
+            return WatchBrightness(
+                day = s.otherLeverl.coerceIn(1, max),
+                night = s.level.coerceIn(1, max),
+                max = max,
+                nightFromH = s.startHour, nightFromM = s.startMinute,
+                nightToH = s.endHour, nightToM = s.endMinute,
+                auto = s.auto,
+            )
         }
     }
 }

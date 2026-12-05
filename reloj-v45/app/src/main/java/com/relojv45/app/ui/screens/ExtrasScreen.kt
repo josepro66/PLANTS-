@@ -31,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -86,6 +87,7 @@ fun ExtrasScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        ScreenSection(connected)
         PhotoFaceSection(connected)
         LabSection(connected)
         WatchCapabilitiesSection()
@@ -99,7 +101,6 @@ fun ExtrasScreen() {
         MusicCallsSection()
         ClaudeSection(connected)
         HealthSection()
-        ScreenSection(connected)
     }
 }
 
@@ -855,6 +856,78 @@ private fun HealthSection() {
 
 @Composable
 private fun ScreenSection(connected: Boolean) {
+    val scope = rememberCoroutineScope()
+    var b by remember { mutableStateOf(WatchManager.brightness) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+    var tried by remember { mutableStateOf(false) }
+    LaunchedEffect(connected) {
+        if (connected && b == null && !tried) {
+            busy = true; tried = true
+            b = WatchManager.readBrightness()
+            if (b == null) msg = "No pude leer el brillo. Prueba \"Leer del reloj\"."
+            busy = false
+        }
+    }
+    fun send(nb: com.relojv45.app.watch.WatchBrightness) {
+        busy = true
+        scope.launch {
+            val ok = WatchManager.setBrightness(nb)
+            if (ok) b = nb
+            msg = if (ok) "Brillo cambiado ✓" else "El reloj no aceptó el cambio"
+            busy = false
+        }
+    }
+    Section("☀ Brillo del reloj") {
+        val cur = b
+        if (!connected) Hint("Conecta el reloj para cambiar el brillo.")
+        if (cur != null) {
+            Hint("Nivel 1 = más oscuro, ${cur.max} = máximo.")
+            Text("De día: ${cur.day} de ${cur.max}", fontWeight = FontWeight.Bold)
+            Slider(
+                value = cur.day.toFloat(),
+                onValueChange = { b = cur.copy(day = it.toInt()) },
+                onValueChangeFinished = { b?.let { send(it) } },
+                valueRange = 1f..cur.max.toFloat(),
+                steps = (cur.max - 2).coerceAtLeast(0),
+                enabled = connected && !busy,
+            )
+            Text(
+                "De noche (%02d:%02d–%02d:%02d): ${cur.night} de ${cur.max}".format(cur.nightFromH, cur.nightFromM, cur.nightToH, cur.nightToM),
+                fontWeight = FontWeight.Bold,
+            )
+            Slider(
+                value = cur.night.toFloat(),
+                onValueChange = { b = cur.copy(night = it.toInt()) },
+                onValueChangeFinished = { b?.let { send(it) } },
+                valueRange = 1f..cur.max.toFloat(),
+                steps = (cur.max - 2).coerceAtLeast(0),
+                enabled = connected && !busy,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { send(cur.copy(day = cur.max, night = cur.max)) }, enabled = connected && !busy) { Text("Todo al máximo") }
+                OutlinedButton(onClick = { send(cur.copy(day = cur.max, night = (cur.max / 2).coerceAtLeast(1))) }, enabled = connected && !busy) { Text("Máx. de día") }
+            }
+            if (cur.auto != 0) {
+                SwitchRow("Brillo automático", cur.autoOn, enabled = connected && !busy) { on ->
+                    send(cur.copy(auto = if (on) 1 else 2))
+                }
+            }
+        }
+        if (connected && cur == null && !busy) {
+            OutlinedButton(onClick = {
+                busy = true
+                scope.launch {
+                    b = WatchManager.readBrightness()
+                    msg = if (b == null) "Tu reloj no respondió al brillo. Usa \"Probar brillo máximo\"." else ""
+                    busy = false
+                }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Leer del reloj") }
+            OutlinedButton(onClick = { send(com.relojv45.app.watch.WatchBrightness(day = 5, night = 3, max = 5)) },
+                modifier = Modifier.fillMaxWidth()) { Text("Probar brillo máximo") }
+        }
+        if (msg.isNotEmpty()) Text(msg)
+    }
     Section("Pantalla del reloj") {
         Hint("Cuánto tiempo se queda encendida la pantalla (si tu reloj lo permite).")
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
