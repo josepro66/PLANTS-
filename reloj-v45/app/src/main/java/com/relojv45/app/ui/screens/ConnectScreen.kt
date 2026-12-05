@@ -44,7 +44,7 @@ fun ConnectScreen(permissionsOk: Boolean, onRequestPermissions: () -> Unit, onPa
     val scanning by WatchManager.scanning.collectAsState()
     val found by WatchManager.found.collectAsState()
     val conn by WatchManager.conn.collectAsState()
-    val log by WatchManager.log.collectAsState()
+    val log by WatchManager.logLines.collectAsState()
 
     LaunchedEffect(conn) {
         if (conn == Conn.CONECTADO) onPaired()

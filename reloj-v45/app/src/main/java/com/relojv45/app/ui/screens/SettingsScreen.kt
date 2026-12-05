@@ -52,7 +52,7 @@ fun SettingsScreen(onForget: () -> Unit) {
     val context = LocalContext.current
     val conn by WatchManager.conn.collectAsState()
     val info by WatchManager.info.collectAsState()
-    val log by WatchManager.log.collectAsState()
+    val log by WatchManager.logLines.collectAsState()
     val connected = conn == Conn.CONECTADO
 
     var isMan by remember { mutableStateOf(Prefs.isMan) }

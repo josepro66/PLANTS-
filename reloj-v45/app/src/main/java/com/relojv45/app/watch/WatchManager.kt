@@ -158,7 +158,7 @@ object WatchManager {
     val historyVersion: StateFlow<Int> = _historyVersion.asStateFlow()
 
     private val _log = MutableStateFlow<List<String>>(emptyList())
-    val log: StateFlow<List<String>> = _log.asStateFlow()
+    val logLines: StateFlow<List<String>> = _log.asStateFlow()
 
     private val _forwardedCount = MutableStateFlow(0)
     val forwardedCount: StateFlow<Int> = _forwardedCount.asStateFlow()
