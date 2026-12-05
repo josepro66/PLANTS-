@@ -49,7 +49,7 @@ import com.relojv45.app.ui.Verde
 import com.relojv45.app.watch.Conn
 import com.relojv45.app.watch.WatchManager
 
-private fun listenerEnabled(context: Context): Boolean {
+internal fun listenerEnabled(context: Context): Boolean {
     val flat = Settings.Secure.getString(context.contentResolver, "enabled_notification_listeners") ?: return false
     val me = ComponentName(context, NotificationForwarder::class.java).flattenToString()
     return flat.split(":").any { it == me }

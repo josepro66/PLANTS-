@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -81,8 +82,10 @@ fun ExtrasScreen() {
     ) {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         AlarmsSection(connected)
+        WatchLookSection(connected)
         WeatherSection(connected)
         MusicCallsSection()
+        ClaudeSection(connected)
         HealthSection()
         ScreenSection(connected)
     }
@@ -219,6 +222,81 @@ private fun AlarmDialog(initial: WatchAlarm, onDismiss: () -> Unit, onSave: (Wat
     )
 }
 
+// ---------------------------------------------------------------- vibracion y esfera
+
+@Composable
+private fun WatchLookSection(connected: Boolean) {
+    val scope = rememberCoroutineScope()
+    val info by WatchManager.info.collectAsState()
+    var level by remember { mutableIntStateOf(Prefs.motorLevel) }
+    var msg by remember { mutableStateOf("") }
+
+    LaunchedEffect(connected) { if (connected) WatchManager.readWatchFace() }
+
+    Section("Vibración y esfera del reloj") {
+        Text("Fuerza de la vibración", fontWeight = FontWeight.SemiBold)
+        Hint("El V45 no tiene altavoz: avisa vibrando. Elige lo fuerte que vibra.")
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            listOf("Suave", "Media", "Fuerte").forEachIndexed { i, label ->
+                FilterChip(
+                    selected = level == i,
+                    enabled = connected,
+                    onClick = {
+                        msg = "Cambiando…"
+                        scope.launch {
+                            val ok = WatchManager.setVibration(i)
+                            if (ok) level = i
+                            msg = if (ok) "Listo ✓ (prueba con \"Hacer vibrar el reloj\" en Inicio)" else "Tu reloj no permite cambiar la vibración"
+                        }
+                    },
+                    label = { Text(label) },
+                )
+            }
+        }
+        Text("Esfera (pantalla principal)", fontWeight = FontWeight.SemiBold)
+        val count = if (info.faces > 0) info.faces else 5
+        if (info.faces == 0) Hint("Tu reloj no dice cuántas esferas tiene; prueba con estas.")
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+            (0 until count).forEach { i ->
+                FilterChip(
+                    selected = info.currentFace == i,
+                    enabled = connected,
+                    onClick = {
+                        msg = "Cambiando esfera…"
+                        scope.launch { msg = if (WatchManager.setWatchFace(i)) "Esfera ${i + 1} puesta ✓" else "No se pudo cambiar la esfera" }
+                    },
+                    label = { Text("${i + 1}") },
+                )
+            }
+        }
+        if (msg.isNotEmpty()) Hint(msg)
+    }
+}
+
+// ---------------------------------------------------------------- avisos de Claude y resumen
+
+@Composable
+private fun ClaudeSection(connected: Boolean) {
+    var summary by remember { mutableStateOf(Prefs.morningSummary) }
+    var claudeOn by remember { mutableStateOf(Prefs.isAppForwarded("com.anthropic.claude")) }
+    Section("Avisos de Claude y resumen diario") {
+        if (BuildConfig.REENVIO_AVISOS) {
+            SwitchRow("Reenviar al reloj las notificaciones de Claude", claudeOn) {
+                claudeOn = it
+                Prefs.setAppForward("com.anthropic.claude", it)
+            }
+            Hint("Cuando Claude termine una tarea o te responda, el reloj vibrará con el mensaje.")
+        }
+        SwitchRow("Resumen de buenos días en el reloj", summary) { summary = it; Prefs.morningSummary = it }
+        Hint("Cada mañana (7 a 11 h): horas de sueño, pasos de ayer y el clima.")
+        OutlinedButton(
+            onClick = { WatchManager.sendTextAsync("Claude", "¡Hola! Tu reloj y la app están funcionando ✓") },
+            enabled = connected,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Enviar mensaje de prueba al reloj") }
+    }
+}
+
 // ---------------------------------------------------------------- clima
 
 @Composable
@@ -303,6 +381,15 @@ private fun MusicCallsSection() {
                 if (BuildConfig.REENVIO_AVISOS) "El título de la canción se muestra en el reloj." else
                     "Para ver el título de la canción en el reloj hace falta la versión completa.",
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedButton(onClick = { com.relojv45.app.service.MediaBridge.playPause(context) }, modifier = Modifier.weight(1f)) { Text("⏯ Probar") }
+            OutlinedButton(onClick = {
+                val i = context.packageManager.getLaunchIntentForPackage("com.spotify.music")
+                    ?: Intent(Intent.ACTION_VIEW, Uri.parse("market://details?id=com.spotify.music"))
+                context.startActivity(i)
+            }, modifier = Modifier.weight(1f)) { Text("Abrir Spotify") }
+        }
+        Hint("En el reloj, entra en la pantalla de Música. Si Spotify no responde, dale play una vez en el teléfono y después ya lo controlas desde el reloj.")
         SwitchRow("Colgar y contestar llamadas desde el reloj", calls) { on ->
             if (on && !CallControl.hasPermission(context)) {
                 permLauncher.launch(Manifest.permission.ANSWER_PHONE_CALLS)

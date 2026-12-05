@@ -39,7 +39,12 @@ import com.veepoo.protocol.listener.data.IHeartDataListener
 import com.veepoo.protocol.listener.data.IHeartWaringDataListener
 import com.veepoo.protocol.listener.data.ILanguageDataListener
 import com.veepoo.protocol.listener.data.ILongSeatDataListener
+import com.veepoo.protocol.listener.data.IMotorOperateListener
 import com.veepoo.protocol.listener.data.IMusicControlListener
+import com.veepoo.protocol.listener.data.IScreenStyleListener
+import com.veepoo.protocol.model.datas.MotorLevelData
+import com.veepoo.protocol.model.enums.EMotorLevel
+import com.veepoo.protocol.model.enums.EUIFromType
 import com.veepoo.protocol.listener.data.INightTurnWristeDataListener
 import com.veepoo.protocol.listener.data.IOriginData3Listener
 import com.veepoo.protocol.listener.data.IOriginDataListener
@@ -130,6 +135,9 @@ data class DeviceInfo(
     val alarm2: Boolean = false,
     val weather: Boolean = false,
     val music: Boolean = false,
+    val motor: Boolean = false,
+    val faces: Int = 0,
+    val currentFace: Int = -1,
 )
 
 /** Alarma del reloj. [repeat] tiene 7 caracteres '0'/'1' de lunes a domingo (todo '0' = una vez). */
@@ -509,6 +517,8 @@ object WatchManager {
                         alarm2 = supportsAlarm2,
                         weather = supportsWeather,
                         music = f.musicStyle > 0,
+                        motor = f.motor.has(),
+                        faces = if (f.screenStyleFunction.has()) f.screenstyle.coerceIn(0, 30) else 0,
                     )
                 }
 
@@ -1115,6 +1125,74 @@ object WatchManager {
             }
             log(if (r != null) "Pantalla encendida $seconds s" else "Este reloj no permite cambiar el tiempo de pantalla")
         }
+    }
+
+    /**
+     * Deja el reloj configurado de una vez: perfil, espanol, girar muneca, sedentarismo,
+     * alarma de pulso y todos los tipos de aviso. Devuelve cuantos ajustes acepto el reloj.
+     */
+    suspend fun autoConfigure(): Int {
+        if (!isConnected) return 0
+        var ok = 0
+        if (syncPersonInfo()) ok++
+        if (call<Any>("Idioma") { done -> vp.settingDeviceLanguage(writeResponse, ILanguageDataListener { done(it) }, ELanguage.SPANISH) } != null) ok++
+        if (call<Any>("Girar muñeca") { done -> vp.settingNightTurnWriste(writeResponse, INightTurnWristeDataListener { done(it) }, true) } != null) ok++
+        if (call<Any>("Sedentarismo") { done ->
+                vp.settingLongSeat(writeResponse, LongSeatSetting(9, 0, 18, 0, 60, true), ILongSeatDataListener { done(it) })
+            } != null
+        ) ok++
+        if (call<Any>("Alarma de pulso") { done ->
+                vp.settingHeartWarning(writeResponse, IHeartWaringDataListener { done(it) }, HeartWaringSetting(120, 45, true))
+            } != null
+        ) ok++
+        enableAllWatchNotifications()
+        log("Configuración automática del reloj: $ok de 5 ajustes aceptados")
+        return ok
+    }
+
+    // ------------------------------------------------------------------ vibracion y esfera
+
+    /** Intensidad de vibracion del reloj: 0 debil, 1 media, 2 fuerte. */
+    suspend fun setVibration(level: Int): Boolean {
+        val e = when (level) {
+            0 -> EMotorLevel.WEAK
+            1 -> EMotorLevel.MEDIUM
+            else -> EMotorLevel.STRONG
+        }
+        val r = call<MotorLevelData>("Vibración") { done ->
+            vp.setMotorLevel(e, writeResponse, object : IMotorOperateListener {
+                override fun onMotorLevelRead(d: MotorLevelData) {}
+                override fun onMotorLevelSetting(d: MotorLevelData) = done(d)
+                override fun onMotorLevelReport(d: MotorLevelData) {}
+            })
+        }
+        val ok = r != null && r.isSuccess
+        log(if (ok) "Vibración del reloj: ${listOf("suave", "media", "fuerte")[level.coerceIn(0, 2)]}" else "Este reloj no permite cambiar la vibración")
+        if (ok) Prefs.motorLevel = level
+        return ok
+    }
+
+    /** Lee cual de las esferas de fabrica esta puesta. */
+    suspend fun readWatchFace(): Int? {
+        val d = call<com.veepoo.protocol.model.datas.ScreenStyleData>("Esfera") { done ->
+            vp.readScreenStyle(writeResponse, IScreenStyleListener { done(it) })
+        } ?: return null
+        _info.value = _info.value.copy(currentFace = d.screenIndex)
+        return d.screenIndex
+    }
+
+    /** Cambia la esfera del reloj (las que trae de fabrica). */
+    suspend fun setWatchFace(index: Int): Boolean {
+        val d = call<com.veepoo.protocol.model.datas.ScreenStyleData>("Esfera") { done ->
+            vp.settingScreenStyle(writeResponse, IScreenStyleListener { done(it) }, index, EUIFromType.DEFAULT)
+        }
+        val ok = d != null && d.status == com.veepoo.protocol.model.enums.EScreenStyle.SETTING_SUCCESS
+        log(if (ok) "Esfera ${index + 1} puesta" else "No se pudo cambiar la esfera")
+        if (ok) {
+            Prefs.watchFace = index
+            _info.value = _info.value.copy(currentFace = index)
+        }
+        return ok
     }
 
     /** Sincroniza el historial y espera a que termine (para las tareas automaticas). */

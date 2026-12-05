@@ -17,6 +17,7 @@ object AutoTasks {
         if (!running.tryLock()) return
         try {
             Weather.update()
+            morningSummary()
             if (Prefs.autoSyncEnabled && System.currentTimeMillis() - Prefs.lastAutoSync > SYNC_EVERY) {
                 if (WatchManager.syncHistoryNow()) {
                     Prefs.lastAutoSync = System.currentTimeMillis()
@@ -26,5 +27,28 @@ object AutoTasks {
         } finally {
             running.unlock()
         }
+    }
+
+    /** Una vez al dia, a partir de las 7:00, manda al reloj un resumen: sueno, pasos de ayer y clima. */
+    private suspend fun morningSummary() {
+        if (!Prefs.morningSummary) return
+        val cal = java.util.Calendar.getInstance()
+        if (cal.get(java.util.Calendar.HOUR_OF_DAY) !in 7..11) return
+        val fmt = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val today = fmt.format(cal.time)
+        if (Prefs.morningSummaryDay == today) return
+        WatchManager.syncHistoryNow()
+        cal.add(java.util.Calendar.DAY_OF_MONTH, -1)
+        val yesterday = fmt.format(cal.time)
+        val days = com.relojv45.app.data.HistoryStore.loadAll()
+        val sleep = days.firstOrNull { it.date == today }?.sleep
+        val steps = days.firstOrNull { it.date == yesterday }?.totalSteps ?: 0
+        val text = buildString {
+            if (sleep != null && sleep.totalMin > 0) append("Dormiste ${sleep.totalMin / 60} h ${sleep.totalMin % 60} min. ")
+            if (steps > 0) append("Ayer: $steps pasos. ")
+            if (Prefs.weatherCity.isNotBlank()) append("El clima de hoy está en el reloj.")
+        }.ifBlank { "Que tengas un gran día." }
+        WatchManager.sendTextAsync("Buenos días ☀", text)
+        Prefs.morningSummaryDay = today
     }
 }

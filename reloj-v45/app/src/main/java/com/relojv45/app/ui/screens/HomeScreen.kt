@@ -51,7 +51,7 @@ import com.relojv45.app.watch.WatchManager
 import java.util.Locale
 
 @Composable
-fun HomeScreen() {
+fun HomeScreen(onSetup: () -> Unit = {}) {
     val conn by WatchManager.conn.collectAsState()
     val battery by WatchManager.battery.collectAsState()
     val act by WatchManager.activity.collectAsState()
@@ -100,6 +100,10 @@ fun HomeScreen() {
                 modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = Rojo),
             ) { Text("Detener alarma del teléfono") }
+        }
+
+        if (!Prefs.setupDone || !Prefs.watchConfigured) {
+            Button(onClick = onSetup, modifier = Modifier.fillMaxWidth()) { Text("⚙ Configurar todo automáticamente") }
         }
 
         if (hbandInstalled(context)) {
@@ -176,6 +180,7 @@ fun HomeScreen() {
                 Hint("Conectado sin cortes desde hace " + if (mins >= 60) "${mins / 60} h ${mins % 60} min" else "$mins min")
             }
             Hint("Desconexiones hoy: ${Prefs.disconnectsToday}")
+            OutlinedButton(onClick = onSetup, modifier = Modifier.fillMaxWidth()) { Text("Revisar configuración") }
             if (!Prefs.companionAssociated) {
                 Hint("Consejo: en Ajustes → \"Vincular como reloj del sistema\" para que Android no cierre la app.")
             }
@@ -183,9 +188,9 @@ fun HomeScreen() {
     }
 }
 
-private const val HBAND = "com.veepoo.hband"
+internal const val HBAND = "com.veepoo.hband"
 
-private fun hbandInstalled(context: Context): Boolean = try {
+internal fun hbandInstalled(context: Context): Boolean = try {
     context.packageManager.getPackageInfo(HBAND, 0)
     true
 } catch (_: PackageManager.NameNotFoundException) {

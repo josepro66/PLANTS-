@@ -40,6 +40,7 @@ import com.relojv45.app.ui.screens.HomeScreen
 import com.relojv45.app.ui.screens.MeasureScreen
 import com.relojv45.app.ui.screens.NotificationsScreen
 import com.relojv45.app.ui.screens.SettingsScreen
+import com.relojv45.app.ui.screens.SetupScreen
 import com.relojv45.app.watch.WatchManager
 
 class MainActivity : ComponentActivity() {
@@ -138,6 +139,18 @@ private enum class Tab(val label: String, val icon: ImageVector) {
 @Composable
 private fun MainTabs(onForget: () -> Unit) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var setup by rememberSaveable { mutableStateOf(!Prefs.setupDone) }
+    if (setup) {
+        Scaffold { padding ->
+            Box(Modifier.padding(padding)) {
+                SetupScreen(onClose = {
+                    Prefs.setupDone = true
+                    setup = false
+                })
+            }
+        }
+        return
+    }
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -154,7 +167,7 @@ private fun MainTabs(onForget: () -> Unit) {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (Tab.entries[tab]) {
-                Tab.INICIO -> HomeScreen()
+                Tab.INICIO -> HomeScreen(onSetup = { setup = true })
                 Tab.MEDIR -> MeasureScreen()
                 Tab.HISTORIAL -> HistoryScreen()
                 Tab.AVISOS -> NotificationsScreen()

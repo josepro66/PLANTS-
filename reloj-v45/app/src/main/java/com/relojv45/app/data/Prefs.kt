@@ -89,7 +89,10 @@ object Prefs {
         sp.edit().putBoolean("app_$pkg", enabled).apply()
     }
 
-    fun isAppForwarded(pkg: String): Boolean = appForwardState(pkg) ?: forwardNewApps
+    /** Apps que se reenvian siempre salvo que las apagues a mano (Claude incluido). */
+    private val defaultOn = setOf("com.anthropic.claude")
+
+    fun isAppForwarded(pkg: String): Boolean = appForwardState(pkg) ?: (pkg in defaultOn || forwardNewApps)
 
     // --- Clima ---
     var weatherEnabled: Boolean
@@ -153,4 +156,32 @@ object Prefs {
     var connectedSince: Long
         get() = sp.getLong("conectado_desde", 0L)
         set(v) = sp.edit().putLong("conectado_desde", v).apply()
+
+    // --- Asistente de configuracion ---
+    var setupDone: Boolean
+        get() = sp.getBoolean("setup_hecho", false)
+        set(v) = sp.edit().putBoolean("setup_hecho", v).apply()
+    var autostartVisited: Boolean
+        get() = sp.getBoolean("setup_autoinicio", false)
+        set(v) = sp.edit().putBoolean("setup_autoinicio", v).apply()
+    var recentsLocked: Boolean
+        get() = sp.getBoolean("setup_candado", false)
+        set(v) = sp.edit().putBoolean("setup_candado", v).apply()
+    var watchConfigured: Boolean
+        get() = sp.getBoolean("setup_reloj", false)
+        set(v) = sp.edit().putBoolean("setup_reloj", v).apply()
+
+    // --- Reloj: vibracion, esfera, resumen diario ---
+    var motorLevel: Int
+        get() = sp.getInt("vibracion", -1)
+        set(v) = sp.edit().putInt("vibracion", v).apply()
+    var watchFace: Int
+        get() = sp.getInt("esfera", -1)
+        set(v) = sp.edit().putInt("esfera", v).apply()
+    var morningSummary: Boolean
+        get() = sp.getBoolean("resumen_diario", true)
+        set(v) = sp.edit().putBoolean("resumen_diario", v).apply()
+    var morningSummaryDay: String
+        get() = sp.getString("resumen_dia", "") ?: ""
+        set(v) = sp.edit().putString("resumen_dia", v).apply()
 }
