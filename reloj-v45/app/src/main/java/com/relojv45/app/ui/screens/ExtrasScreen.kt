@@ -81,13 +81,135 @@ fun ExtrasScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        WatchCapabilitiesSection()
+        SwitchesSection(connected)
         AlarmsSection(connected)
+        ContactsCallsSection(connected)
         WatchLookSection(connected)
         WeatherSection(connected)
         MusicCallsSection()
         ClaudeSection(connected)
         HealthSection()
         ScreenSection(connected)
+    }
+}
+
+// ---------------------------------------------------------------- funciones del reloj
+
+@Composable
+private fun WatchCapabilitiesSection() {
+    val info by WatchManager.info.collectAsState()
+    var open by remember { mutableStateOf(false) }
+    Section("Qué puede hacer tu reloj") {
+        if (info.features.isEmpty()) {
+            Hint("Conecta el reloj: él mismo le dice a la app qué funciones tiene.")
+        } else {
+            Hint("Tu reloj tiene ${info.features.size} funciones. Firmware ${info.firmware}.")
+            OutlinedButton(onClick = { open = !open }, modifier = Modifier.fillMaxWidth()) { Text(if (open) "Ocultar" else "Ver todas") }
+            if (open) Text(info.features.joinToString(" · ") { com.relojv45.app.watch.WatchLabels.featureLabel(it) })
+        }
+    }
+}
+
+@Composable
+private fun SwitchesSection(connected: Boolean) {
+    val scope = rememberCoroutineScope()
+    var list by remember { mutableStateOf<List<com.relojv45.app.watch.WatchSwitch>?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(connected) {
+        if (connected && list == null) {
+            busy = true
+            list = WatchManager.readSwitches()
+            busy = false
+        }
+    }
+    Section("Funciones internas del reloj") {
+        Hint("Interruptores del propio reloj. Recomendado: pulso automático, vibrar si se separa del teléfono y encender pantalla con avisos.")
+        if (!connected) Hint("Conecta el reloj para verlas.")
+        list?.forEach { sw ->
+            SwitchRow(sw.label, sw.on, enabled = connected && !busy) { on ->
+                busy = true
+                scope.launch {
+                    list = WatchManager.setSwitch(sw.key, on) ?: list
+                    busy = false
+                }
+            }
+        }
+        if (connected && list == null && !busy) {
+            OutlinedButton(onClick = {
+                busy = true
+                scope.launch { list = WatchManager.readSwitches(); busy = false }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Leer del reloj") }
+        }
+    }
+}
+
+@Composable
+private fun ContactsCallsSection(connected: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val info by WatchManager.info.collectAsState()
+    var contacts by remember { mutableStateOf<List<com.relojv45.app.watch.WatchContact>?>(null) }
+    var msg by remember { mutableStateOf("") }
+    var audio by remember { mutableStateOf("") }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { r ->
+        val uri = r.data?.data ?: return@rememberLauncherForActivityResult
+        val cursor = context.contentResolver.query(
+            uri,
+            arrayOf(android.provider.ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME, android.provider.ContactsContract.CommonDataKinds.Phone.NUMBER),
+            null, null, null,
+        )
+        cursor?.use { c ->
+            if (c.moveToFirst()) {
+                val name = c.getString(0).orEmpty()
+                val number = c.getString(1).orEmpty()
+                msg = "Añadiendo $name…"
+                scope.launch {
+                    val r2 = WatchManager.addContact(name, number)
+                    if (r2 != null) contacts = r2
+                    msg = if (r2 != null) "$name añadido ✓" else "El reloj no aceptó el contacto"
+                }
+            }
+        }
+    }
+
+    LaunchedEffect(connected, info.contacts) {
+        if (connected && info.contacts && contacts == null) contacts = WatchManager.readContacts()
+        if (connected) audio = WatchManager.readCallAudio() ?: ""
+    }
+
+    Section("Llamadas y contactos en el reloj") {
+        Hint("Si tu V45 tiene micrófono y altavoz, puedes hablar por el reloj. Para eso usa un segundo Bluetooth (el del audio) que hay que emparejar una vez.")
+        if (audio.isNotEmpty()) Text(audio, color = if (audio.contains("✓")) Verde else MaterialTheme.colorScheme.onSurface)
+        Button(onClick = {
+            audio = "Conectando…"
+            WatchManager.connectCallAudio { audio = it }
+        }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Activar llamadas por el reloj") }
+        OutlinedButton(onClick = {
+            context.startActivity(Intent(android.provider.Settings.ACTION_BLUETOOTH_SETTINGS))
+        }, modifier = Modifier.fillMaxWidth()) { Text("Abrir Bluetooth del teléfono") }
+        Hint("Si no conecta: en Bluetooth del teléfono empareja el dispositivo \"${Prefs.deviceName}\" (a veces aparece con \"-call\" o \"Audio\") y activa \"Llamadas\".")
+
+        if (info.contacts) {
+            Text("Contactos en el reloj", fontWeight = FontWeight.SemiBold)
+            contacts?.forEach { c ->
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(c.name)
+                        Hint(c.number)
+                    }
+                    IconButton(onClick = {
+                        scope.launch { WatchManager.deleteContact(c.id)?.let { contacts = it } }
+                    }, enabled = connected) { Icon(Icons.Filled.Delete, contentDescription = "Borrar") }
+                }
+            }
+            if (contacts?.isEmpty() == true) Hint("No hay contactos en el reloj.")
+            Button(onClick = {
+                picker.launch(Intent(Intent.ACTION_PICK, android.provider.ContactsContract.CommonDataKinds.Phone.CONTENT_URI))
+            }, enabled = connected, modifier = Modifier.fillMaxWidth()) { Text("Añadir contacto al reloj") }
+        }
+        if (msg.isNotEmpty()) Hint(msg)
     }
 }
 

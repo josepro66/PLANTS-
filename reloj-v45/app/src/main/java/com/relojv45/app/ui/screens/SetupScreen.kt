@@ -68,8 +68,8 @@ private class Step(
     val help: String,
     val done: Boolean,
     val button: String,
-    val action: () -> Unit,
     val optional: Boolean = false,
+    val action: () -> Unit,
 )
 
 /** Abre la pantalla de "Inicio automatico" de Xiaomi/HyperOS (o los ajustes de la app si no existe). */

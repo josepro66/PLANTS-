@@ -138,7 +138,15 @@ data class DeviceInfo(
     val motor: Boolean = false,
     val faces: Int = 0,
     val currentFace: Int = -1,
+    /** Nombres internos de todas las funciones que el reloj dice tener. */
+    val features: List<String> = emptyList(),
+    val contacts: Boolean = false,
 )
+
+/** Interruptor interno del reloj (pulso automatico, aviso de desconexion…). */
+data class WatchSwitch(val key: String, val label: String, val on: Boolean)
+
+data class WatchContact(val id: Int, val name: String, val number: String)
 
 /** Alarma del reloj. [repeat] tiene 7 caracteres '0'/'1' de lunes a domingo (todo '0' = una vez). */
 data class WatchAlarm(
@@ -213,6 +221,7 @@ object WatchManager {
     private var measureJob: Job? = null
     private var statusListenerMac: String? = null
     private var socialMsgData: FunctionSocailMsgData? = null
+    private var customSettingData: com.veepoo.protocol.model.settings.CustomSettingData? = null
 
     // Estabilidad: vigilancia de la conexion
     private var connectWatchdog: Job? = null
@@ -517,6 +526,8 @@ object WatchManager {
                         alarm2 = supportsAlarm2,
                         weather = supportsWeather,
                         music = f.musicStyle > 0,
+                        features = supportedFeatures(f),
+                        contacts = runCatching { f.contactFunction.has() }.getOrDefault(false),
                         motor = f.motor.has(),
                         faces = if (f.screenStyleFunction.has()) f.screenstyle.coerceIn(0, 30) else 0,
                     )
@@ -529,7 +540,7 @@ object WatchManager {
                 override fun onDeviceFunctionPackage5Report(p: DeviceFunctionPackage5) {}
             },
             socialListener,
-            ICustomSettingDataListener { },
+            ICustomSettingDataListener { d -> customSettingData = d },
             Prefs.password,
             is24,
         )
@@ -1145,6 +1156,9 @@ object WatchManager {
                 vp.settingHeartWarning(writeResponse, IHeartWaringDataListener { done(it) }, HeartWaringSetting(120, 45, true))
             } != null
         ) ok++
+        // Interruptores internos recomendados
+        val recommended = setOf("AutoHeartDetect", "DisconnectRemind", "MessageScreenLight", "MusicControl", "FindPhoneUi", "AutoHrv", "LowSpo2hRemain", "Ppg")
+        readSwitches()?.filter { it.key in recommended && !it.on }?.forEach { setSwitch(it.key, true) }
         enableAllWatchNotifications()
         log("Configuración automática del reloj: $ok de 5 ajustes aceptados")
         return ok
@@ -1193,6 +1207,118 @@ object WatchManager {
             _info.value = _info.value.copy(currentFace = index)
         }
         return ok
+    }
+
+    // ------------------------------------------------------------------ funciones del reloj
+
+    /** Lista (por reflexion, valida para cualquier version del SDK) de las funciones que tiene el reloj. */
+    private fun supportedFeatures(f: FunctionDeviceSupportData): List<String> =
+        f.javaClass.methods
+            .filter { it.name.startsWith("get") && it.parameterTypes.isEmpty() && it.returnType == EFunctionStatus::class.java }
+            .mapNotNull { m ->
+                val st = runCatching { m.invoke(f) as? EFunctionStatus }.getOrNull()
+                if (st != null && st.isHaveFunction) m.name.removePrefix("get") else null
+            }
+            .sorted()
+
+    private fun switchesOf(d: com.veepoo.protocol.model.settings.CustomSettingData): List<WatchSwitch> =
+        d.javaClass.methods
+            .filter { it.name.startsWith("get") && it.parameterTypes.isEmpty() && it.returnType == EFunctionStatus::class.java }
+            .mapNotNull { m ->
+                val st = runCatching { m.invoke(d) as? EFunctionStatus }.getOrNull() ?: return@mapNotNull null
+                if (!st.isHaveFunction) return@mapNotNull null
+                val key = m.name.removePrefix("get")
+                WatchSwitch(key, WatchLabels.switchLabel(key), st == EFunctionStatus.SUPPORT_OPEN)
+            }
+            .sortedBy { it.label }
+
+    /** Lee los interruptores internos del reloj. */
+    suspend fun readSwitches(): List<WatchSwitch>? {
+        val d = call<com.veepoo.protocol.model.settings.CustomSettingData>("Funciones") { done ->
+            vp.readCustomSetting(writeResponse, ICustomSettingDataListener { done(it) })
+        } ?: customSettingData ?: return null
+        customSettingData = d
+        return switchesOf(d)
+    }
+
+    /** Enciende o apaga un interruptor interno del reloj. Devuelve la lista actualizada. */
+    suspend fun setSwitch(key: String, on: Boolean): List<WatchSwitch>? {
+        val d = customSettingData ?: run { readSwitches(); customSettingData } ?: return null
+        val setter = d.javaClass.methods.firstOrNull {
+            it.name == "set$key" && it.parameterTypes.contentEquals(arrayOf(EFunctionStatus::class.java))
+        } ?: return null
+        setter.invoke(d, if (on) EFunctionStatus.SUPPORT_OPEN else EFunctionStatus.SUPPORT_CLOSE)
+        val r = call<com.veepoo.protocol.model.settings.CustomSettingData>("Cambiar función") { done ->
+            vp.changeCustomSetting(writeResponse, ICustomSettingDataListener { done(it) }, com.veepoo.protocol.model.settings.CustomSetting(d))
+        }
+        log(if (r != null) "${WatchLabels.switchLabel(key)}: ${if (on) "activado" else "desactivado"}" else "El reloj no aceptó el cambio")
+        if (r != null) customSettingData = r
+        return (r ?: d).let { switchesOf(it) }
+    }
+
+    // ------------------------------------------------------------------ contactos (llamadas desde el reloj)
+
+    private fun contactListener(done: (List<WatchContact>?) -> Unit, readAfter: Boolean) = object : com.veepoo.protocol.listener.data.IContactOptListener {
+        override fun onContactOptSuccess(opt: com.veepoo.protocol.model.enums.EContactOpt, crc: Int) {
+            if (readAfter) vp.readContact(-1, contactListener(done, false), writeResponse) else done(null)
+        }
+        override fun onContactOptFailed(opt: com.veepoo.protocol.model.enums.EContactOpt) = done(null)
+        override fun onContactReadSuccess(list: List<com.veepoo.protocol.model.datas.Contact>) {
+            lastContacts = list.toList()
+            done(list.map { WatchContact(it.contactID, it.name.orEmpty(), it.phoneNumber.orEmpty()) })
+        }
+        override fun onContactReadASSameCRC() = done(lastContacts.map { WatchContact(it.contactID, it.name.orEmpty(), it.phoneNumber.orEmpty()) })
+        override fun onContactReadFailed() = done(null)
+    }
+
+    private var lastContacts: List<com.veepoo.protocol.model.datas.Contact> = emptyList()
+
+    suspend fun readContacts(): List<WatchContact>? =
+        call<List<WatchContact>?>("Contactos", timeoutMs = 15_000) { done -> vp.readContact(-1, contactListener(done, false), writeResponse) }
+
+    suspend fun addContact(name: String, number: String): List<WatchContact>? {
+        val id = (lastContacts.maxOfOrNull { it.contactID } ?: 0) + 1
+        val c = com.veepoo.protocol.model.datas.Contact(id, name.take(20), number.filter { it.isDigit() || it == '+' }.take(20), false, false)
+        return call<List<WatchContact>?>("Añadir contacto", timeoutMs = 15_000) { done -> vp.addContact(c, contactListener(done, true), writeResponse) }
+    }
+
+    suspend fun deleteContact(id: Int): List<WatchContact>? {
+        val c = lastContacts.firstOrNull { it.contactID == id } ?: return null
+        return call<List<WatchContact>?>("Borrar contacto", timeoutMs = 15_000) { done -> vp.deleteContact(c, contactListener(done, true), writeResponse) }
+    }
+
+    // ------------------------------------------------------------------ audio de llamadas (Bluetooth clasico)
+
+    /** Estado del Bluetooth de llamadas del reloj (los relojes con llamadas usan un segundo Bluetooth para el audio). */
+    suspend fun readCallAudio(): String? {
+        val info = call<com.veepoo.protocol.model.datas.BTInfo?>("Audio de llamadas") { done ->
+            vp.readBTInfo(writeResponse, object : com.veepoo.protocol.listener.data.IDeviceBTInfoListener {
+                override fun onDeviceBTFunctionNotSupport() = done(null)
+                override fun onDeviceBTInfoSettingSuccess(i: com.veepoo.protocol.model.datas.BTInfo) {}
+                override fun onDeviceBTInfoSettingFailed() {}
+                override fun onDeviceBTInfoReadSuccess(i: com.veepoo.protocol.model.datas.BTInfo) = done(i)
+                override fun onDeviceBTInfoReadFailed() = done(null)
+                override fun onDeviceBTInfoReport(i: com.veepoo.protocol.model.datas.BTInfo) {}
+            })
+        } ?: return null
+        return when {
+            !info.isBTOpen -> "El Bluetooth de llamadas del reloj está apagado"
+            info.isHavePairInfo -> "Emparejado para llamadas ✓"
+            else -> "Aún no emparejado para llamadas"
+        }
+    }
+
+    /** Empareja el Bluetooth de llamadas del reloj con el telefono (Android pedira confirmar). */
+    fun connectCallAudio(onState: (String) -> Unit) {
+        val mac = Prefs.mac ?: return
+        runCatching {
+            vp.connectBT(mac, object : com.veepoo.protocol.listener.data.IDeviceBTConnectionListener {
+                override fun onDeviceBTConnecting() = onState("Conectando… acepta el emparejamiento si Android lo pide")
+                override fun onDeviceBTConnected() = onState("Audio de llamadas conectado ✓")
+                override fun onDeviceBTDisconnected() = onState("Audio de llamadas desconectado")
+                override fun onDeviceBTConnectTimeout() = onState("No respondió. Empareja \"${Prefs.deviceName}\" en Ajustes → Bluetooth")
+            })
+        }.onFailure { onState("Este reloj no tiene llamadas por Bluetooth") }
     }
 
     /** Sincroniza el historial y espera a que termine (para las tareas automaticas). */
