@@ -51,7 +51,7 @@ import com.relojv45.app.watch.WatchManager
 import java.util.Locale
 
 @Composable
-fun HomeScreen(onSetup: () -> Unit = {}) {
+fun HomeScreen(onSetup: () -> Unit = {}, onExtras: () -> Unit = {}) {
     val conn by WatchManager.conn.collectAsState()
     val battery by WatchManager.battery.collectAsState()
     val act by WatchManager.activity.collectAsState()
@@ -161,6 +161,7 @@ fun HomeScreen(onSetup: () -> Unit = {}) {
         }
 
         Section("Acciones rápidas") {
+            Button(onClick = onExtras, modifier = Modifier.fillMaxWidth()) { Text("🖼 Poner mi foto en el reloj") }
             Button(
                 onClick = { WatchManager.findWatch() },
                 enabled = conn == Conn.CONECTADO,

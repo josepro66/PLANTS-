@@ -167,7 +167,7 @@ private fun MainTabs(onForget: () -> Unit) {
     ) { padding ->
         Box(Modifier.padding(padding)) {
             when (Tab.entries[tab]) {
-                Tab.INICIO -> HomeScreen(onSetup = { setup = true })
+                Tab.INICIO -> HomeScreen(onSetup = { setup = true }, onExtras = { tab = Tab.EXTRAS.ordinal })
                 Tab.MEDIR -> MeasureScreen()
                 Tab.HISTORIAL -> HistoryScreen()
                 Tab.AVISOS -> NotificationsScreen()

@@ -86,6 +86,7 @@ fun ExtrasScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        PhotoFaceSection(connected)
         WatchCapabilitiesSection()
         SwitchesSection(connected)
         AlarmsSection(connected)
