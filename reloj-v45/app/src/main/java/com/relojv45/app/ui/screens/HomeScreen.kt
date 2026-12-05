@@ -162,6 +162,7 @@ fun HomeScreen(onSetup: () -> Unit = {}, onExtras: () -> Unit = {}) {
 
         Section("Acciones rápidas") {
             Button(onClick = onExtras, modifier = Modifier.fillMaxWidth()) { Text("🖼 Poner mi foto en el reloj") }
+            Button(onClick = onExtras, modifier = Modifier.fillMaxWidth()) { Text("🇨🇳 Estudiar chino") }
             Button(
                 onClick = { WatchManager.findWatch() },
                 enabled = conn == Conn.CONECTADO,

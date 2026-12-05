@@ -87,8 +87,9 @@ fun ExtrasScreen() {
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
-        ScreenSection(connected)
+        Hint("Versión ${BuildConfig.VERSION_CODE} de la app")
         ChineseSection(connected)
+        ScreenSection(connected)
         PhotoFaceSection(connected)
         AlbumSection(connected)
         LabSection(connected)
