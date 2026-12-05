@@ -43,7 +43,7 @@ object WatchFace {
         ABAJO("Abajo", EWatchUIElementPosition.CENTER_BOTTOM),
     }
 
-    private suspend fun <T> await(timeoutMs: Long, block: (done: (T) -> Unit) -> Unit): T? =
+    internal suspend fun <T> await(timeoutMs: Long, block: (done: (T) -> Unit) -> Unit): T? =
         withTimeoutOrNull(timeoutMs) {
             suspendCancellableCoroutine<T> { cont ->
                 val fired = AtomicBoolean(false)

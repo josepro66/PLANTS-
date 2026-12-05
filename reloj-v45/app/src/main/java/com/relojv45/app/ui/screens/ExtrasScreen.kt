@@ -87,6 +87,7 @@ fun ExtrasScreen() {
     ) {
         Text("Extras", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
         PhotoFaceSection(connected)
+        LabSection(connected)
         WatchCapabilitiesSection()
         SwitchesSection(connected)
         RemindersSection(connected)
@@ -497,6 +498,46 @@ private fun AlarmDialog(initial: WatchAlarm, onDismiss: () -> Unit, extra: @Comp
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+// ---------------------------------------------------------------- laboratorio
+
+@Composable
+private fun LabSection(connected: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    val results = remember { androidx.compose.runtime.mutableStateMapOf<String, String>() }
+
+    fun test(name: String, block: suspend () -> String) {
+        busy = true
+        results[name] = "Probando…"
+        scope.launch {
+            results[name] = block()
+            busy = false
+        }
+    }
+
+    Section("🧪 Laboratorio: funciones ocultas") {
+        Hint("Tu reloj no anuncia estas funciones, pero puede que las tenga. Pulsa \"Probar\" con el reloj cerca y mira la pantalla del reloj.")
+        listOf(
+            "⏱ Temporizador (1 min)" to suspend { com.relojv45.app.watch.Lab.countdown(60) },
+            "🌍 Reloj mundial (Madrid)" to suspend { com.relojv45.app.watch.Lab.worldClock("Madrid", 4) },
+            "🖼 Imagen en el reloj" to suspend { com.relojv45.app.watch.Lab.imagePush(context) },
+            "💬 Texto largo en el reloj" to suspend { com.relojv45.app.watch.Lab.textPush("Hola desde tu app 👋 Esto es una prueba del laboratorio.") },
+            "📸 Cámara remota" to suspend { com.relojv45.app.watch.Lab.camera() },
+        ).forEach { (name, block) ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(name)
+                    results[name]?.let { Hint(it) }
+                }
+                OutlinedButton(onClick = { test(name, block) }, enabled = connected && !busy) { Text("Probar") }
+            }
+        }
+        Hint("🤖 Asistente de voz: solo existe si tu reloj trae un icono de IA o micrófono en su menú. Si lo ves, dímelo y lo conectamos.")
+        Hint("Los resultados también quedan en Ajustes → Registro técnico.")
+    }
 }
 
 // ---------------------------------------------------------------- esfera con foto
