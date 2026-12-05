@@ -37,6 +37,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import com.relojv45.app.BuildConfig
 import com.relojv45.app.data.Prefs
 import com.relojv45.app.service.NotificationForwarder
 import com.relojv45.app.ui.Hint
@@ -87,44 +88,55 @@ fun NotificationsScreen() {
     ) {
         Text("Avisos en el reloj", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
 
-        Section("Acceso a notificaciones") {
-            if (access) {
-                Text("Activado ✓", color = Verde)
-                Hint("La app ve las notificaciones del teléfono y reenvía al reloj las que elijas. Reenviadas en esta sesión: $forwarded")
-            } else {
-                Text("Desactivado", color = Rojo)
-                Hint("Sin este permiso no llegan avisos al reloj. En la lista, activa \"Reloj V45\".")
-            }
-            Button(
-                onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text(if (access) "Revisar permiso" else "Dar acceso a notificaciones") }
-        }
-
-        Section("Reenvío") {
-            SwitchRow("Reenviar notificaciones al reloj", forwardOn) { forwardOn = it; Prefs.forwardEnabled = it }
-            SwitchRow("Reenviar también apps nuevas", newApps) { newApps = it; Prefs.forwardNewApps = it }
-            Hint("Si lo desactivas, solo llegarán las apps que actives abajo.")
-            OutlinedButton(
-                onClick = { WatchManager.enableAllWatchNotifications() },
-                enabled = connected,
-                modifier = Modifier.fillMaxWidth(),
-            ) { Text("Activar en el reloj todos los tipos de aviso") }
-            Hint("Hazlo una vez: el reloj tiene sus propios interruptores por app y descarta lo que tenga apagado.")
-        }
-
-        Section("No molestar") {
-            SwitchRow("Silenciar avisos por la noche", quiet) { quiet = it; Prefs.quietEnabled = it }
-            Row(Modifier.fillMaxWidth()) {
-                NumberField("Desde (hora)", quietStart, Modifier.weight(1f)) {
-                    quietStart = it.coerceIn(0, 23); Prefs.quietStartHour = quietStart
+        if (BuildConfig.REENVIO_AVISOS) {
+            Section("Acceso a notificaciones") {
+                if (access) {
+                    Text("Activado ✓", color = Verde)
+                    Hint("La app ve las notificaciones del teléfono y reenvía al reloj las que elijas. Reenviadas en esta sesión: $forwarded")
+                } else {
+                    Text("Desactivado", color = Rojo)
+                    Hint("Sin este permiso no llegan avisos al reloj. En la lista, activa \"Reloj V45\".")
                 }
-                Spacer(Modifier.width(8.dp))
-                NumberField("Hasta (hora)", quietEnd, Modifier.weight(1f)) {
-                    quietEnd = it.coerceIn(0, 23); Prefs.quietEndHour = quietEnd
-                }
+                Button(
+                    onClick = { context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) },
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text(if (access) "Revisar permiso" else "Dar acceso a notificaciones") }
             }
-            Hint("Las llamadas siempre se avisan.")
+
+            Section("Reenvío") {
+                SwitchRow("Reenviar notificaciones al reloj", forwardOn) { forwardOn = it; Prefs.forwardEnabled = it }
+                SwitchRow("Reenviar también apps nuevas", newApps) { newApps = it; Prefs.forwardNewApps = it }
+                Hint("Si lo desactivas, solo llegarán las apps que actives abajo.")
+                OutlinedButton(
+                    onClick = { WatchManager.enableAllWatchNotifications() },
+                    enabled = connected,
+                    modifier = Modifier.fillMaxWidth(),
+                ) { Text("Activar en el reloj todos los tipos de aviso") }
+                Hint("Hazlo una vez: el reloj tiene sus propios interruptores por app y descarta lo que tenga apagado.")
+            }
+
+            Section("No molestar") {
+                SwitchRow("Silenciar avisos por la noche", quiet) { quiet = it; Prefs.quietEnabled = it }
+                Row(Modifier.fillMaxWidth()) {
+                    NumberField("Desde (hora)", quietStart, Modifier.weight(1f)) {
+                        quietStart = it.coerceIn(0, 23); Prefs.quietStartHour = quietStart
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    NumberField("Hasta (hora)", quietEnd, Modifier.weight(1f)) {
+                        quietEnd = it.coerceIn(0, 23); Prefs.quietEndHour = quietEnd
+                    }
+                }
+                Hint("Las llamadas siempre se avisan.")
+            }
+
+        } else {
+            Section("Versión lite") {
+                Hint(
+                    "Esta versión no lee las notificaciones del teléfono, para que Google Play Protect " +
+                        "permita instalarla. Puedes mandar mensajes al reloj desde aquí. " +
+                        "Para reenviar WhatsApp, llamadas y demás, instala la versión \"completo\".",
+                )
+            }
         }
 
         Section("Enviar un mensaje al reloj") {
@@ -140,7 +152,7 @@ fun NotificationsScreen() {
             ) { Text("Enviar") }
         }
 
-        AppsSection()
+        if (BuildConfig.REENVIO_AVISOS) AppsSection()
     }
 }
 

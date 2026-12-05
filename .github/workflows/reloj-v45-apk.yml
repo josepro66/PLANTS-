@@ -75,12 +75,14 @@ jobs:
         run: ./gradlew --no-daemon assembleRelease
 
       - name: Renombrar APK
-        run: cp app/build/outputs/apk/release/app-release.apk RelojV45.apk
+        run: |
+          cp app/build/outputs/apk/lite/release/app-lite-release.apk RelojV45-lite.apk
+          cp app/build/outputs/apk/completo/release/app-completo-release.apk RelojV45-completo.apk
 
       - uses: actions/upload-artifact@v4
         with:
           name: RelojV45-apk
-          path: reloj-v45/RelojV45.apk
+          path: reloj-v45/RelojV45-*.apk
 
       # Publica el APK en "Releases" para descargarlo directo desde el telefono
       - name: Publicar en Releases
@@ -88,7 +90,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release delete reloj-v45 --yes --cleanup-tag || true
-          gh release create reloj-v45 RelojV45.apk \
+          gh release create reloj-v45 RelojV45-lite.apk RelojV45-completo.apk \
             --target "$GITHUB_SHA" \
             --title "Reloj V45 (versión ${{ github.run_number }})" \
-            --notes "APK compilado automáticamente desde la rama ${GITHUB_REF_NAME} (commit ${GITHUB_SHA::7}). Descárgalo desde el teléfono e instálalo."
+            --notes "APK compilado automáticamente desde la rama ${GITHUB_REF_NAME} (commit ${GITHUB_SHA::7}). **RelojV45-lite.apk**: se instala sin bloqueos de Play Protect (sin reenvío de notificaciones). **RelojV45-completo.apk**: incluye el reenvío de notificaciones; Play Protect puede bloquearlo (ver README)."

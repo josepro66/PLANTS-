@@ -25,14 +25,30 @@ Además:
 
 ## Instalar en el teléfono (sin PC)
 
-1. Desde el teléfono abre **github.com/josepro66/PLANTS-/releases** y descarga **`RelojV45.apk`**
-   (release "Reloj V45").
-2. Ábrelo. Si Android lo pide, permite "instalar apps desconocidas" para tu navegador.
-3. Abre **Reloj V45**, da el permiso de **Dispositivos cercanos** y pulsa **Buscar reloj**.
-4. Toca tu V45 en la lista. Al conectar pasará a la pantalla principal.
-5. En **Avisos** → **Dar acceso a notificaciones** → activa "Reloj V45".
+En **github.com/josepro66/PLANTS-/releases** (release "Reloj V45") hay dos APK:
+
+| APK | Qué incluye | Play Protect |
+|---|---|---|
+| **RelojV45-lite.apk** | Todo menos el reenvío automático de notificaciones | Se instala normal |
+| **RelojV45-completo.apk** | Todo, incluido el reenvío de WhatsApp, llamadas, etc. | Lo **bloquea** ("Se bloqueó la app para proteger tu dispositivo") |
+
+Google bloquea las apps instaladas fuera de la Play Store que piden **leer notificaciones**,
+aunque sean tuyas. Para instalar la versión completa:
+
+1. Abre **Play Store** → tu foto (arriba a la derecha) → **Play Protect** → ⚙️ (arriba a la derecha).
+2. Desactiva **"Analizar apps con Play Protect"**.
+3. Instala `RelojV45-completo.apk`.
+4. **Vuelve a activar** "Analizar apps con Play Protect". La app ya instalada sigue funcionando.
+
+Ambas versiones comparten datos: puedes empezar con la lite e instalar la completa encima.
+
+Después de instalar:
+
+1. Abre **Reloj V45**, da el permiso de **Dispositivos cercanos** y pulsa **Buscar reloj**.
+2. Toca tu V45 en la lista. Al conectar pasará a la pantalla principal.
+3. (Versión completa) En **Avisos** → **Dar acceso a notificaciones** → activa "Reloj V45".
    Después pulsa **Activar en el reloj todos los tipos de aviso**.
-6. En **Ajustes** → sección "Que no se desconecte (HyperOS)": quita la restricción de batería
+4. En **Ajustes** → sección "Que no se desconecte (HyperOS)": quita la restricción de batería
    y activa **Inicio automático**.
 
 Cada vez que se cambia el código de `reloj-v45/`, GitHub Actions compila un APK nuevo y
@@ -43,7 +59,7 @@ reemplaza el de Releases. Se instala **encima** del anterior y no pierdes tus da
 ```bash
 cd reloj-v45
 ./tools/descargar_sdk.sh      # descarga el SDK de Veepoo en app/libs (no se versiona)
-./gradlew assembleDebug       # o abre la carpeta en Android Studio
+./gradlew assembleCompletoDebug   # o assembleLiteDebug, o abre la carpeta en Android Studio
 ```
 
 ## Estructura

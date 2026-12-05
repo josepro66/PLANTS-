@@ -43,6 +43,21 @@ android {
         }
     }
 
+    // "completo": reenvia notificaciones al reloj (Play Protect puede bloquear la instalacion).
+    // "lite": igual pero sin leer notificaciones, se instala sin bloqueos.
+    flavorDimensions += "version"
+    productFlavors {
+        create("completo") {
+            dimension = "version"
+            buildConfigField("boolean", "REENVIO_AVISOS", "true")
+        }
+        create("lite") {
+            dimension = "version"
+            buildConfigField("boolean", "REENVIO_AVISOS", "false")
+            versionNameSuffix = "-lite"
+        }
+    }
+
     buildTypes {
         debug {
             if (keystorePath != null) signingConfig = signingConfigs.getByName("estable")
