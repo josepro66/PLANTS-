@@ -94,36 +94,46 @@ object Chinese {
         }
     }
 
-    /** Dibuja la "palabra del dia" del tamano de la pantalla del reloj. */
+    /**
+     * Dibuja la "palabra del dia". En el V45 (pantalla redonda) el reloj pinta encima pasos,
+     * hora y fecha en la mitad de abajo, asi que todo lo nuestro va en la mitad de arriba:
+     * significado arriba, caracter grande en el centro-arriba y pinyin justo debajo.
+     */
     fun faceBitmap(w: Word, width: Int, height: Int, pinyinText: String): Bitmap {
         val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val c = Canvas(bmp)
         val p = Paint(Paint.ANTI_ALIAS_FLAG)
-        p.shader = LinearGradient(0f, 0f, 0f, height.toFloat(), Color.parseColor("#7A0A0A"), Color.parseColor("#1A0505"), Shader.TileMode.CLAMP)
+        val s = minOf(width, height).toFloat()
+        p.shader = android.graphics.RadialGradient(width / 2f, height * 0.35f, s * 0.75f,
+            Color.parseColor("#A01818"), Color.parseColor("#120303"), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), p)
+        // Mitad de abajo mas oscura para que se lean bien la hora y los pasos del reloj
+        p.shader = LinearGradient(0f, height * 0.55f, 0f, height.toFloat(), Color.TRANSPARENT, Color.parseColor("#CC000000"), Shader.TileMode.CLAMP)
+        c.drawRect(0f, height * 0.55f, width.toFloat(), height.toFloat(), p)
         p.shader = null
         p.textAlign = Paint.Align.CENTER
 
-        p.color = Color.parseColor("#FFD54F")
-        p.textSize = width / 13f
-        c.drawText("中文 · palabra del día", width / 2f, height * 0.11f, p)
+        fun fit(text: String, size: Float, maxW: Float) {
+            p.textSize = size
+            while (p.measureText(text) > maxW && p.textSize > 8f) p.textSize -= 1f
+        }
 
-        p.color = Color.WHITE
+        // Significado (arriba, donde el circulo ya es ancho)
         p.typeface = Typeface.DEFAULT_BOLD
-        val n = w.hanzi.length
-        p.textSize = (width * 0.8f / n).coerceAtMost(width * 0.42f)
-        c.drawText(w.hanzi, width / 2f, height * 0.42f, p)
+        p.color = Color.parseColor("#FFE082")
+        fit(w.es, s * 0.075f, width * 0.62f)
+        c.drawText(w.es, width / 2f, height * 0.19f, p)
 
+        // Caracter(es)
+        p.color = Color.WHITE
+        fit(w.hanzi, s * 0.27f, width * 0.72f)
+        c.drawText(w.hanzi, width / 2f, height * 0.44f, p)
+
+        // Pinyin
         p.typeface = Typeface.DEFAULT
         p.color = Color.parseColor("#FFD54F")
-        p.textSize = width / 9f
-        c.drawText(pinyinText, width / 2f, height * 0.56f, p)
-
-        p.color = Color.parseColor("#EEEEEE")
-        p.textSize = width / 11f
-        var size = p.textSize
-        while (p.measureText(w.es) > width * 0.92f && size > 10f) { size -= 1f; p.textSize = size }
-        c.drawText(w.es, width / 2f, height * 0.66f, p)
+        fit(pinyinText, s * 0.085f, width * 0.7f)
+        c.drawText(pinyinText, width / 2f, height * 0.545f, p)
         return bmp
     }
 

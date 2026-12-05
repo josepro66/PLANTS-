@@ -94,6 +94,7 @@ fun PhotoCropper(
     aspect: Float,
     timePos: WatchFace.TimePos,
     timeColor: Int,
+    round: Boolean = false,
 ) {
     val image: ImageBitmap = remember(bmp) { bmp.asImageBitmap() }
     Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -101,8 +102,8 @@ fun PhotoCropper(
             Modifier
                 .fillMaxWidth(0.72f)
                 .aspectRatio(aspect)
-                .clip(RoundedCornerShape(28.dp))
-                .border(3.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(28.dp))
+                .clip(if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(28.dp))
+                .border(3.dp, MaterialTheme.colorScheme.outline, if (round) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(28.dp))
                 .onSizeChanged { state.frame = it; state.clamp(bmp) }
                 .pointerInput(bmp) {
                     detectTransformGestures { _, pan, zoomChange, _ ->

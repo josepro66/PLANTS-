@@ -562,7 +562,7 @@ private fun PhotoFaceSection(connected: Boolean) {
     var busy by remember { mutableStateOf(false) }
     var msg by remember { mutableStateOf("") }
     val crop = remember { CropState() }
-    var size by remember { mutableStateOf(240 to 284) }
+    var size by remember { mutableStateOf(if (com.relojv45.app.watch.WatchFace.isRound()) 360 to 360 else 240 to 284) }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) scope.launch {
@@ -580,7 +580,7 @@ private fun PhotoFaceSection(connected: Boolean) {
     Section("🖼 Tu foto como esfera del reloj") {
         Hint("Elige una foto y recórtala: pellizca para acercar y arrastra para moverla. Lo que ves dentro del marco es justo lo que saldrá en el reloj. El envío tarda 1–2 minutos; deja el reloj cerca.")
         photo?.let { bmp ->
-            PhotoCropper(bmp, crop, size.first.toFloat() / size.second, pos, color)
+            PhotoCropper(bmp, crop, size.first.toFloat() / size.second, pos, color, round = com.relojv45.app.watch.WatchFace.isRound())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = { photo = rotate90(bmp); crop.reset() }, enabled = !busy) { Text("↻ Girar") }
                 OutlinedButton(onClick = { crop.reset() }, enabled = !busy) { Text("Reiniciar recorte") }
@@ -1186,15 +1186,23 @@ private fun ChineseSection(connected: Boolean) {
 
         Text("Palabra del día en la esfera", fontWeight = FontWeight.SemiBold)
         val preview = remember(current, nums) {
-            com.relojv45.app.service.Chinese.faceBitmap(w, 240, 284, com.relojv45.app.service.Chinese.pinyin(w)).asImageBitmap()
+            com.relojv45.app.service.Chinese.faceBitmap(w, 360, 360, com.relojv45.app.service.Chinese.pinyin(w)).asImageBitmap()
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            androidx.compose.foundation.Image(
-                bitmap = preview,
-                contentDescription = "Vista previa",
-                modifier = Modifier.width(150.dp).height(178.dp).clip(RoundedCornerShape(20.dp)),
-            )
+            androidx.compose.foundation.layout.Box(contentAlignment = Alignment.Center) {
+                androidx.compose.foundation.Image(
+                    bitmap = preview,
+                    contentDescription = "Vista previa",
+                    modifier = Modifier.width(180.dp).height(180.dp).clip(androidx.compose.foundation.shape.CircleShape),
+                )
+                Column(Modifier.padding(top = 92.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text("👣 1234", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall)
+                    Text("12:05", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    Text("Sat 05", color = androidx.compose.ui.graphics.Color.White, style = MaterialTheme.typography.labelSmall)
+                }
+            }
         }
+        Hint("Así quedará: la hora, los pasos y la fecha los pone el reloj en la parte de abajo.")
         Button(
             onClick = {
                 busy = true

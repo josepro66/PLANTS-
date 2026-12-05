@@ -118,10 +118,14 @@ object WatchFace {
             ui.getCustomWatchUiInfo(IUIBaseInfoFormCustomListener { done(it) })
         }
         val type = info?.customUIType?.let { runCatching { WatchUIType.getInstance(it) }.getOrNull() }
-        val w = type?.bigBitmapWidth?.takeIf { it > 0 } ?: return 240 to 284
-        val h = type.bigBitmapHeight.takeIf { it > 0 } ?: return 240 to 284
+        val fallback = if (isRound()) 360 to 360 else 240 to 284
+        val w = type?.bigBitmapWidth?.takeIf { it > 0 } ?: return fallback
+        val h = type.bigBitmapHeight.takeIf { it > 0 } ?: return fallback
         return (w to h).also { lastSize = it }
     }
+
+    /** Relojes con chip JieLi como el V45: pantalla redonda (la foto se manda cuadrada). */
+    fun isRound(): Boolean = runCatching { vp.isJLDevice }.getOrDefault(false)
 
     suspend fun send(
         context: Context,
@@ -139,8 +143,8 @@ object WatchFace {
             ui.getCustomWatchUiInfo(IUIBaseInfoFormCustomListener { done(it) })
         }
         val type = info?.customUIType?.let { runCatching { WatchUIType.getInstance(it) }.getOrNull() }
-        val w = type?.bigBitmapWidth?.takeIf { it > 0 } ?: 240
-        val h = type?.bigBitmapHeight?.takeIf { it > 0 } ?: 284
+        val w = type?.bigBitmapWidth?.takeIf { it > 0 } ?: if (isRound()) 360 else 240
+        val h = type?.bigBitmapHeight?.takeIf { it > 0 } ?: if (isRound()) 360 else 284
         if (type != null) lastSize = w to h
         WatchManager.log("Pantalla del reloj: ${w}x$h (${info?.customUIType ?: "desconocida"}) · JL=${runCatching { vp.isJLDevice }.getOrDefault(false)}")
         val cropped = centerCrop(photo, w, h)
