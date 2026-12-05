@@ -141,6 +141,8 @@ data class DeviceInfo(
     /** Nombres internos de todas las funciones que el reloj dice tener. */
     val features: List<String> = emptyList(),
     val contacts: Boolean = false,
+    val textAlarms: Boolean = false,
+    val reminders: Boolean = false,
 )
 
 /** Interruptor interno del reloj (pulso automatico, aviso de desconexion…). */
@@ -155,6 +157,16 @@ data class WatchAlarm(
     val minute: Int,
     val repeat: String = "0000000",
     val enabled: Boolean = true,
+    val label: String = "",
+)
+
+/** Recordatorio de salud del reloj (beber agua, medicina…): cada [interval] minutos entre [from] y [to]. */
+data class WatchReminder(
+    val type: com.veepoo.protocol.model.enums.HealthRemindType,
+    val label: String,
+    val fromH: Int, val fromM: Int, val toH: Int, val toM: Int,
+    val interval: Int,
+    val enabled: Boolean,
 )
 
 data class Actividad(val steps: Int = 0, val km: Double = 0.0, val kcal: Double = 0.0, val updatedAt: String = "")
@@ -531,6 +543,8 @@ object WatchManager {
                         music = f.musicStyle > 0,
                         features = supportedFeatures(f),
                         contacts = runCatching { f.contactFunction.has() }.getOrDefault(false),
+                        textAlarms = runCatching { f.textAlarm.has() }.getOrDefault(false),
+                        reminders = runCatching { f.healthRemind.has() }.getOrDefault(false),
                         motor = f.motor.has(),
                         faces = if (f.screenStyleFunction.has()) f.screenstyle.coerceIn(0, 30) else 0,
                     )
@@ -1322,6 +1336,111 @@ object WatchManager {
                 override fun onDeviceBTConnectTimeout() = onState("No respondió. Empareja \"${Prefs.deviceName}\" en Ajustes → Bluetooth")
             })
         }.onFailure { onState("Este reloj no tiene llamadas por Bluetooth") }
+    }
+
+    // ------------------------------------------------------------------ recordatorios de salud
+
+    private fun remindLabel(t: com.veepoo.protocol.model.enums.HealthRemindType) = when (t.name) {
+        "SEDENTARY" -> "🪑 Levantarte y moverte"
+        "DRINK_WATER" -> "💧 Beber agua"
+        "OVERLOOK" -> "👀 Descansar la vista"
+        "SPORTS" -> "🏃 Hacer ejercicio"
+        "TAKE_MEDICINE" -> "💊 Tomar la medicina"
+        "READING" -> "📖 Leer"
+        "GOING_OUT" -> "🚶 Salir a caminar"
+        "WASH" -> "🧼 Lavarte las manos"
+        else -> t.name
+    }
+
+    private fun com.veepoo.protocol.model.datas.HealthRemind.toReminder() = WatchReminder(
+        remindType, remindLabel(remindType),
+        startTime.hour, startTime.minute, endTime.hour, endTime.minute, interval, status,
+    )
+
+    /** Lee todos los recordatorios de salud del reloj. */
+    suspend fun readReminders(): List<WatchReminder>? {
+        val found = mutableListOf<com.veepoo.protocol.model.datas.HealthRemind>()
+        val ok = call<Boolean>("Recordatorios", timeoutMs = 15_000) { done ->
+            vp.readHealthRemind(com.veepoo.protocol.model.enums.HealthRemindType.ALL, object : com.veepoo.protocol.listener.IHealthRemindListener {
+                override fun functionNotSupport() = done(false)
+                override fun onHealthRemindRead(r: com.veepoo.protocol.model.datas.HealthRemind) { found += r }
+                override fun onHealthRemindReadingComplete() = done(true)
+                override fun onHealthRemindReadFailed() = done(found.isNotEmpty())
+                override fun onHealthRemindReport(r: com.veepoo.protocol.model.datas.HealthRemind) {}
+                override fun onHealthRemindReportFailed() {}
+                override fun onHealthRemindSettingSuccess(r: com.veepoo.protocol.model.datas.HealthRemind) {}
+                override fun onHealthRemindSettingFailed(t: com.veepoo.protocol.model.enums.HealthRemindType) {}
+            }, writeResponse)
+        }
+        if (ok == null && found.isEmpty()) return null
+        return found.filter { it.remindType.name != "ALL" }.distinctBy { it.remindType }.map { it.toReminder() }
+    }
+
+    suspend fun saveReminder(r: WatchReminder): Boolean {
+        val hr = com.veepoo.protocol.model.datas.HealthRemind(
+            r.type, TimeData(r.fromH, r.fromM), TimeData(r.toH, r.toM), r.interval.coerceIn(15, 240), r.enabled,
+        )
+        val ok = call<Boolean>("Guardar recordatorio") { done ->
+            vp.settingHealthRemind(hr, object : com.veepoo.protocol.listener.IHealthRemindListener {
+                override fun functionNotSupport() = done(false)
+                override fun onHealthRemindRead(x: com.veepoo.protocol.model.datas.HealthRemind) {}
+                override fun onHealthRemindReadingComplete() {}
+                override fun onHealthRemindReadFailed() {}
+                override fun onHealthRemindReport(x: com.veepoo.protocol.model.datas.HealthRemind) {}
+                override fun onHealthRemindReportFailed() {}
+                override fun onHealthRemindSettingSuccess(x: com.veepoo.protocol.model.datas.HealthRemind) = done(true)
+                override fun onHealthRemindSettingFailed(t: com.veepoo.protocol.model.enums.HealthRemindType) = done(false)
+            }, writeResponse)
+        } == true
+        log(if (ok) "Recordatorio guardado: ${r.label}" else "El reloj no aceptó el recordatorio ${r.label}")
+        return ok
+    }
+
+    // ------------------------------------------------------------------ alarmas con texto
+
+    private var textAlarmRaw: List<com.veepoo.protocol.model.settings.TextAlarm2Setting> = emptyList()
+
+    private fun onTextAlarms(d: com.veepoo.protocol.model.datas.TextAlarmData?): List<WatchAlarm>? {
+        val list = d?.textAlarm2SettingList ?: return null
+        textAlarmRaw = list
+        return list.sortedBy { it.alarmHour * 60 + it.alarmMinute }.map {
+            WatchAlarm(
+                it.alarmId, it.alarmHour, it.alarmMinute,
+                (it.repeatStatus ?: "0000000").padStart(7, '0').takeLast(7).reversed(),
+                it.isOpen(), it.content.orEmpty(),
+            )
+        }
+    }
+
+    private fun textListener(done: (List<WatchAlarm>) -> Unit): com.veepoo.protocol.listener.data.ITextAlarmDataListener =
+        object : com.veepoo.protocol.listener.data.ITextAlarmDataListener {
+            override fun onAlarmDataChangeListListener(d: com.veepoo.protocol.model.datas.TextAlarmData?) {
+                onTextAlarms(d)?.let(done)
+            }
+        }
+
+    suspend fun readTextAlarms(): List<WatchAlarm>? =
+        call<List<WatchAlarm>>("Alarmas con texto") { done -> vp.readTextAlarm(writeResponse, textListener(done)) }
+
+    suspend fun saveTextAlarm(a: WatchAlarm): List<WatchAlarm>? {
+        val existing = textAlarmRaw.firstOrNull { it.alarmId == a.id && a.id >= 0 }
+        val t = existing ?: com.veepoo.protocol.model.settings.TextAlarm2Setting()
+        t.alarmHour = a.hour
+        t.alarmMinute = a.minute
+        t.repeatStatus = a.repeat.reversed()
+        t.unRepeatDate = unRepeatDateFor(a)
+        t.scene = 0
+        t.setOpen(a.enabled)
+        t.content = a.label.take(30)
+        return call<List<WatchAlarm>>("Guardar alarma con texto") { done ->
+            if (existing == null) vp.addTextAlarm(writeResponse, textListener(done), t)
+            else vp.modifyTextAlarm(writeResponse, textListener(done), t)
+        }
+    }
+
+    suspend fun deleteTextAlarm(a: WatchAlarm): List<WatchAlarm>? {
+        val existing = textAlarmRaw.firstOrNull { it.alarmId == a.id } ?: return null
+        return call<List<WatchAlarm>>("Borrar alarma con texto") { done -> vp.deleteTextAlarm(writeResponse, textListener(done), existing) }
     }
 
     /** Sincroniza el historial y espera a que termine (para las tareas automaticas). */

@@ -89,6 +89,8 @@ fun ExtrasScreen() {
         PhotoFaceSection(connected)
         WatchCapabilitiesSection()
         SwitchesSection(connected)
+        RemindersSection(connected)
+        TextAlarmsSection(connected)
         AlarmsSection(connected)
         ContactsCallsSection(connected)
         WatchLookSection(connected)
@@ -219,6 +221,152 @@ private fun ContactsCallsSection(connected: Boolean) {
     }
 }
 
+// ---------------------------------------------------------------- recordatorios de salud
+
+@Composable
+private fun RemindersSection(connected: Boolean) {
+    val scope = rememberCoroutineScope()
+    val info by WatchManager.info.collectAsState()
+    var list by remember { mutableStateOf<List<com.relojv45.app.watch.WatchReminder>?>(null) }
+    var editing by remember { mutableStateOf<com.relojv45.app.watch.WatchReminder?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+
+    fun save(r: com.relojv45.app.watch.WatchReminder) {
+        busy = true
+        scope.launch {
+            val ok = WatchManager.saveReminder(r)
+            if (ok) list = list?.map { if (it.type == r.type) r else it }
+            msg = if (ok) "${r.label}: guardado ✓" else "El reloj no aceptó el cambio"
+            busy = false
+        }
+    }
+
+    LaunchedEffect(connected, info.reminders) {
+        if (connected && info.reminders && list == null) {
+            busy = true
+            list = WatchManager.readReminders()
+            busy = false
+        }
+    }
+    if (!info.reminders) return
+
+    Section("⏰ Recordatorios en el reloj") {
+        Hint("El reloj vibra cada cierto tiempo para recordarte cosas. Toca uno para cambiar el horario.")
+        list?.forEach { r ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    TextButton(onClick = { editing = r }, enabled = connected && !busy) { Text(r.label) }
+                    Hint(String.format(Locale.US, "Cada %d min · de %02d:%02d a %02d:%02d", r.interval, r.fromH, r.fromM, r.toH, r.toM))
+                }
+                Switch(checked = r.enabled, enabled = connected && !busy, onCheckedChange = { save(r.copy(enabled = it)) })
+            }
+        }
+        if (list == null && connected && !busy) {
+            OutlinedButton(onClick = {
+                busy = true
+                scope.launch { list = WatchManager.readReminders(); busy = false }
+            }, modifier = Modifier.fillMaxWidth()) { Text("Leer del reloj") }
+        }
+        if (msg.isNotEmpty()) Hint(msg)
+    }
+
+    editing?.let { r ->
+        var every by remember(r) { mutableIntStateOf(r.interval) }
+        var from by remember(r) { mutableIntStateOf(r.fromH) }
+        var to by remember(r) { mutableIntStateOf(r.toH) }
+        AlertDialog(
+            onDismissRequest = { editing = null },
+            title = { Text(r.label) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    NumberField("Cada (minutos)", every, Modifier.fillMaxWidth()) { every = it }
+                    Row {
+                        NumberField("Desde (hora)", from, Modifier.weight(1f)) { from = it.coerceIn(0, 23) }
+                        Spacer(Modifier.width(8.dp))
+                        NumberField("Hasta (hora)", to, Modifier.weight(1f)) { to = it.coerceIn(0, 23) }
+                    }
+                    Hint("Entre 15 y 240 minutos.")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    editing = null
+                    save(r.copy(interval = every.coerceIn(15, 240), fromH = from, fromM = 0, toH = to, toM = 0, enabled = true))
+                }) { Text("Guardar") }
+            },
+            dismissButton = { TextButton(onClick = { editing = null }) { Text("Cancelar") } },
+        )
+    }
+}
+
+// ---------------------------------------------------------------- alarmas con texto
+
+@Composable
+private fun TextAlarmsSection(connected: Boolean) {
+    val scope = rememberCoroutineScope()
+    val info by WatchManager.info.collectAsState()
+    var list by remember { mutableStateOf<List<WatchAlarm>?>(null) }
+    var editing by remember { mutableStateOf<WatchAlarm?>(null) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+
+    fun run(block: suspend () -> List<WatchAlarm>?) {
+        busy = true
+        scope.launch {
+            val r = block()
+            if (r != null) list = r
+            msg = if (r != null) "" else "El reloj no contestó. Prueba otra vez."
+            busy = false
+        }
+    }
+
+    LaunchedEffect(connected, info.textAlarms) {
+        if (connected && info.textAlarms && list == null) run { WatchManager.readTextAlarms() }
+    }
+    if (!info.textAlarms) return
+
+    Section("📝 Alarmas con texto") {
+        Hint("Como una alarma, pero el reloj muestra tu mensaje: \"Tomar pastilla\", \"Sacar al perro\", \"Llamar a mamá\"…")
+        list?.forEach { a ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    TextButton(onClick = { editing = a }, enabled = connected && !busy) {
+                        Text(String.format(Locale.US, "%02d:%02d  %s", a.hour, a.minute, a.label))
+                    }
+                    Hint(repeatLabel(a.repeat))
+                }
+                Switch(checked = a.enabled, enabled = connected && !busy, onCheckedChange = { on -> run { WatchManager.saveTextAlarm(a.copy(enabled = on)) } })
+                IconButton(onClick = { run { WatchManager.deleteTextAlarm(a) } }, enabled = connected && !busy) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Borrar")
+                }
+            }
+        }
+        if (list?.isEmpty() == true) Hint("Aún no hay ninguna.")
+        Button(
+            onClick = { editing = WatchAlarm(-1, 9, 0, "1111111", true, "") },
+            enabled = connected && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("Nueva alarma con texto") }
+        if (msg.isNotEmpty()) Hint(msg)
+    }
+
+    editing?.let { a ->
+        var text by remember(a) { mutableStateOf(a.label) }
+        AlarmDialog(
+            initial = a,
+            onDismiss = { editing = null },
+            extra = {
+                OutlinedTextField(text, { text = it.take(30) }, label = { Text("Texto que verás en el reloj") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            },
+            onSave = { edited ->
+                editing = null
+                run { WatchManager.saveTextAlarm(edited.copy(label = text.ifBlank { "Recordatorio" })) }
+            },
+        )
+    }
+}
+
 // ---------------------------------------------------------------- alarmas
 
 @Composable
@@ -310,7 +458,7 @@ private fun repeatLabel(r: String): String = when {
 }
 
 @Composable
-private fun AlarmDialog(initial: WatchAlarm, onDismiss: () -> Unit, onSave: (WatchAlarm) -> Unit) {
+private fun AlarmDialog(initial: WatchAlarm, onDismiss: () -> Unit, extra: @Composable () -> Unit = {}, onSave: (WatchAlarm) -> Unit) {
     var hour by remember { mutableIntStateOf(initial.hour) }
     var minute by remember { mutableIntStateOf(initial.minute) }
     var repeat by remember { mutableStateOf(initial.repeat.padEnd(7, '0').take(7)) }
@@ -319,6 +467,7 @@ private fun AlarmDialog(initial: WatchAlarm, onDismiss: () -> Unit, onSave: (Wat
         title = { Text(if (initial.id < 0) "Nueva alarma" else "Editar alarma") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                extra()
                 Row {
                     NumberField("Hora", hour, Modifier.weight(1f)) { hour = it.coerceIn(0, 23) }
                     Spacer(Modifier.width(8.dp))
