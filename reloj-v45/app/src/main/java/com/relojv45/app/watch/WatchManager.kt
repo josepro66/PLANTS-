@@ -294,6 +294,9 @@ object WatchManager {
 
     internal fun appContextForTasks(): Context = appContext
 
+    /** Ejecuta una operacion larga (p. ej. enviar una esfera) sin que nada mas hable con el reloj a la vez. */
+    suspend fun <T> exclusive(block: suspend () -> T): T = mutex.withLock { block() }
+
     fun bluetoothOn(): Boolean {
         val bm = appContext.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         return bm?.adapter?.isEnabled == true

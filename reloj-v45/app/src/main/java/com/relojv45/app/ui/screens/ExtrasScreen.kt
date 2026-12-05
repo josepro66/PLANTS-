@@ -4,7 +4,12 @@ import android.Manifest
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -342,6 +347,81 @@ private fun AlarmDialog(initial: WatchAlarm, onDismiss: () -> Unit, onSave: (Wat
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancelar") } },
     )
+}
+
+// ---------------------------------------------------------------- esfera con foto
+
+private val FACE_COLORS = listOf(
+    "Blanco" to 0xFFFFFF, "Negro" to 0x000000, "Amarillo" to 0xFFD600,
+    "Verde" to 0x3DDC84, "Azul" to 0x40C4FF, "Rosa" to 0xFF4FA3, "Rojo" to 0xFF5252,
+)
+
+@Composable
+private fun PhotoFaceSection(connected: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var photo by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    var pos by remember { mutableStateOf(com.relojv45.app.watch.WatchFace.TimePos.CENTRO) }
+    var color by remember { mutableIntStateOf(0xFFFFFF) }
+    var busy by remember { mutableStateOf(false) }
+    var msg by remember { mutableStateOf("") }
+
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) scope.launch {
+            photo = com.relojv45.app.watch.WatchFace.load(context, uri)
+            msg = if (photo == null) "No se pudo abrir la foto" else ""
+        }
+    }
+
+    Section("🖼 Tu foto como esfera del reloj") {
+        Hint("Elige una foto: la app la recorta al tamaño exacto de la pantalla del reloj y se la envía. Tarda 1–2 minutos; deja el reloj cerca.")
+        photo?.let { bmp ->
+            androidx.compose.foundation.Image(
+                bitmap = bmp.asImageBitmap(),
+                contentDescription = "Foto elegida",
+                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                modifier = Modifier.fillMaxWidth().height(220.dp).clip(RoundedCornerShape(24.dp)),
+            )
+        }
+        OutlinedButton(
+            onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text(if (photo == null) "Elegir foto de la galería" else "Elegir otra foto") }
+
+        if (photo != null) {
+            Text("Posición de la hora", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                com.relojv45.app.watch.WatchFace.TimePos.entries.forEach { p ->
+                    FilterChip(selected = pos == p, onClick = { pos = p }, label = { Text(p.label) })
+                }
+            }
+            Text("Color de la hora", fontWeight = FontWeight.SemiBold)
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.horizontalScroll(rememberScrollState())) {
+                FACE_COLORS.forEach { (name, c) ->
+                    FilterChip(selected = color == c, onClick = { color = c }, label = { Text(name) })
+                }
+            }
+            Hint("La posición y el color se aplican si tu reloj lo permite.")
+            Button(
+                onClick = {
+                    photo?.let { bmp ->
+                        busy = true
+                        msg = "Empezando…"
+                        scope.launch {
+                            msg = WatchManager.exclusive {
+                                com.relojv45.app.watch.WatchFace.send(context, bmp, pos, color) { p -> msg = p }
+                            }
+                            busy = false
+                        }
+                    }
+                },
+                enabled = connected && !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(if (busy) "Enviando…" else "Poner en el reloj") }
+        }
+        if (msg.isNotEmpty()) Hint(msg)
+    }
 }
 
 // ---------------------------------------------------------------- vibracion y esfera
