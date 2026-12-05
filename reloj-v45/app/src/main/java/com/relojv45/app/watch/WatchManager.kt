@@ -1152,8 +1152,10 @@ object WatchManager {
 
     fun setScreenOnTime(seconds: Int) {
         scope.launch {
-            val r = call<Any>("Tiempo de pantalla") { done ->
-                vp.setScreenLightTime(writeResponse, IScreenLightTimeListener { done(it ?: Unit) }, seconds)
+            val r = SdkForce.forcing(SdkForce.SCREEN_TIME) {
+                call<Any>("Tiempo de pantalla") { done ->
+                    vp.setScreenLightTime(writeResponse, IScreenLightTimeListener { done(it ?: Unit) }, seconds)
+                }
             }
             log(if (r != null) "Pantalla encendida $seconds s" else "Este reloj no permite cambiar el tiempo de pantalla")
         }
@@ -1161,8 +1163,10 @@ object WatchManager {
 
     /** Brillo actual del reloj, o null si no lo permite. */
     suspend fun readBrightness(): WatchBrightness? {
-        val d = call<ScreenLightData>("Leer brillo") { done ->
-            vp.readScreenLight(writeResponse, IScreenLightListener { done(it) })
+        val d = SdkForce.forcing(SdkForce.SCREEN_LIGHT) {
+            call<ScreenLightData>("Leer brillo") { done ->
+                vp.readScreenLight(writeResponse, IScreenLightListener { done(it) })
+            }
         } ?: return null
         val s = d.screenSetting ?: return null
         if (d.status == EScreenLight.READ_FAIL) return null
@@ -1176,8 +1180,10 @@ object WatchManager {
         } else {
             ScreenSetting(b.nightFromH, b.nightFromM, b.nightToH, b.nightToM, b.night, b.day, if (b.autoOn) 1 else 2)
         }
-        val d = call<ScreenLightData>("Brillo") { done ->
-            vp.settingScreenLight(writeResponse, IScreenLightListener { done(it) }, setting)
+        val d = SdkForce.forcing(SdkForce.SCREEN_LIGHT) {
+            call<ScreenLightData>("Brillo") { done ->
+                vp.settingScreenLight(writeResponse, IScreenLightListener { done(it) }, setting)
+            }
         }
         val ok = d != null && d.status != EScreenLight.SETTING_FAIL
         if (ok) brightness = b

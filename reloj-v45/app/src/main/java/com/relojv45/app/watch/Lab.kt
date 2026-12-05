@@ -32,35 +32,15 @@ object Lab {
     private val vp get() = VPOperateManager.getInstance()
     private val noop = com.veepoo.protocol.listener.base.IBleWriteResponse { }
 
-    /**
-     * El SDK guarda en sus preferencias que funciones dijo tener el reloj y BLOQUEA en el
-     * propio telefono las que no anuncio: la orden ni siquiera llega al reloj. Para "forzar"
-     * marcamos la funcion como disponible solo durante la prueba y luego la dejamos como estaba.
-     */
-    private suspend fun <T> forcing(vararg keys: String, block: suspend () -> T): T {
-        val ctx = WatchManager.appContextForTasks()
-        val before = keys.associateWith { k -> runCatching { com.veepoo.protocol.shareprence.SpUtil.getBoolean(ctx, k, false) }.getOrDefault(false) }
-        keys.forEach { k -> runCatching { com.veepoo.protocol.shareprence.SpUtil.saveBoolean(ctx, k, true) } }
-        try {
-            return block()
-        } finally {
-            before.forEach { (k, v) -> runCatching { com.veepoo.protocol.shareprence.SpUtil.saveBoolean(ctx, k, v) } }
-        }
-    }
-
-    const val KEY_COUNTDOWN = "is_have_function_countdown"
-    const val KEY_WORLD_CLOCK = "is_have_world_clock"
-    const val KEY_TEXT_IMAGE = "is_support_text_image_push"
-
     private suspend fun guarded(name: String, vararg force: String, block: suspend () -> String): String {
         if (!WatchManager.isConnected) return "Conecta el reloj primero"
-        val r = runCatching { WatchManager.exclusive { forcing(*force) { block() } } }.getOrElse { "Error: ${it.message}" }
+        val r = runCatching { WatchManager.exclusive { SdkForce.forcing(*force) { block() } } }.getOrElse { "Error: ${it.message}" }
         WatchManager.log("Laboratorio (forzado) · $name: $r")
         return r
     }
 
     /** Temporizador de 1 minuto que se muestra en el reloj. */
-    suspend fun countdown(seconds: Int = 60) = guarded("Temporizador", KEY_COUNTDOWN) {
+    suspend fun countdown(seconds: Int = 60) = guarded("Temporizador", SdkForce.COUNTDOWN) {
         WatchFace.await<String>(8_000) { done ->
             vp.settingCountDown(noop, CountDownSetting(seconds, true, true), ICountDownListener { d ->
                 done(if (d != null && d.isOprateSuccess) "✅ ¡Funciona! Mira el reloj: temporizador de ${seconds / 60} min" else "❌ El reloj respondió pero no lo aceptó")
@@ -75,7 +55,7 @@ object Lab {
     }
 
     /** Anade un reloj mundial (zona en cuartos de hora respecto a UTC). */
-    suspend fun worldClock(city: String = "Madrid", quarterHours: Int = 4) = guarded("Reloj mundial", KEY_WORLD_CLOCK) {
+    suspend fun worldClock(city: String = "Madrid", quarterHours: Int = 4) = guarded("Reloj mundial", SdkForce.WORLD_CLOCK) {
         val read = WatchFace.await<String>(8_000) { done ->
             vp.readWorldClock(-1, BleWriteResponse { }, worldListener(done))
         } ?: return@guarded "❌ Forzado y el reloj no respondió: no tiene reloj mundial"
@@ -87,7 +67,7 @@ object Lab {
     }
 
     /** Envia un texto largo "push" (distinto de las notificaciones). */
-    suspend fun textPush(text: String = "Hola desde tu app 👋") = guarded("Texto push", KEY_TEXT_IMAGE) {
+    suspend fun textPush(text: String = "Hola desde tu app 👋") = guarded("Texto push", SdkForce.TEXT_IMAGE) {
         WatchFace.await<String>(8_000) { done ->
             vp.pushTextMsg(text, BleWriteResponse { }, object : ITextMsgPushListener {
                 override fun onTextMsgPushSuccess() = done("✅ ¡Funciona! Mira el reloj")
@@ -114,7 +94,7 @@ object Lab {
     }
 
     /** Envia una imagen al reloj como mensaje (si el reloj admite "imagenes en avisos"). */
-    suspend fun imagePush(context: Context, photo: Bitmap? = null) = guarded("Imagen push", KEY_TEXT_IMAGE) {
+    suspend fun imagePush(context: Context, photo: Bitmap? = null) = guarded("Imagen push", SdkForce.TEXT_IMAGE) {
         val ui = UiUpdateUtil.getInstance()
         runCatching { ui.init(context.applicationContext) }
         val info = WatchFace.await<UIDataImagePush>(8_000) { done ->

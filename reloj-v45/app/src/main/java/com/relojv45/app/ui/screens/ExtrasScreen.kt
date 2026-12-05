@@ -865,7 +865,7 @@ private fun ScreenSection(connected: Boolean) {
         if (connected && b == null && !tried) {
             busy = true; tried = true
             b = WatchManager.readBrightness()
-            if (b == null) msg = "No pude leer el brillo. Prueba \"Leer del reloj\"."
+            if (b == null) msg = "El reloj no respondió al leer el brillo."
             busy = false
         }
     }
@@ -919,12 +919,19 @@ private fun ScreenSection(connected: Boolean) {
                 busy = true
                 scope.launch {
                     b = WatchManager.readBrightness()
-                    msg = if (b == null) "Tu reloj no respondió al brillo. Usa \"Probar brillo máximo\"." else ""
+                    msg = if (b == null) "El reloj no respondió al leer el brillo." else ""
                     busy = false
                 }
             }, modifier = Modifier.fillMaxWidth()) { Text("Leer del reloj") }
-            OutlinedButton(onClick = { send(com.relojv45.app.watch.WatchBrightness(day = 5, night = 3, max = 5)) },
-                modifier = Modifier.fillMaxWidth()) { Text("Probar brillo máximo") }
+            Hint("Prueba a mandar un nivel directamente (1 = oscuro, 5 = máximo):")
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                (1..5).forEach { n ->
+                    FilterChip(selected = false, onClick = {
+                        send(com.relojv45.app.watch.WatchBrightness(day = n, night = n, max = 5))
+                    }, enabled = !busy, label = { Text("$n") })
+                }
+            }
+            Hint("Si ninguno funciona, el reloj solo deja cambiar el brillo desde su propio menú: desliza en el reloj y busca Ajustes → Brillo (icono ☀).")
         }
         if (msg.isNotEmpty()) Text(msg)
     }
