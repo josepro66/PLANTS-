@@ -81,6 +81,34 @@ object WatchFace {
      */
     @Volatile private var lastSize: Pair<Int, Int>? = null
 
+    /** Manda solo la posicion y el color de la hora. Devuelve true si el reloj respondio. */
+    private suspend fun applyStyle(info: UIDataCustom?, type: WatchUIType?, pos: TimePos, color: Int): Boolean {
+        val ui = UiUpdateUtil.getInstance()
+        val pos2 = if (type == null || runCatching { type.isSupportPosition(pos.sdk) }.getOrDefault(true)) pos.sdk
+            else (info?.timePosition ?: EWatchUIElementPosition.CENTER_CENTER)
+        val r = await<UIDataCustom>(10_000) { done ->
+            ui.setCustomWacthUi(
+                UICustomSetData(false, pos2, info?.upTimeType ?: EWatchUIElementType.DATE_STYLE_1, info?.downTimeType ?: EWatchUIElementType.STEP, color and 0xFFFFFF),
+                IUIBaseInfoFormCustomListener { done(it) },
+            )
+        }
+        WatchManager.log("Estilo de la hora (${pos.label}, #%06X): ${r ?: "sin respuesta"}".format(color and 0xFFFFFF))
+        return r != null
+    }
+
+    /** Cambia solo el color/posicion de la hora, sin volver a mandar la foto. */
+    suspend fun restyle(context: Context, pos: TimePos, color: Int): String {
+        if (!WatchManager.isConnected) return "Conecta el reloj primero"
+        val ui = UiUpdateUtil.getInstance()
+        runCatching { ui.init(context.applicationContext) }
+        val info = await<UIDataCustom>(8_000) { done ->
+            ui.getCustomWatchUiInfo(IUIBaseInfoFormCustomListener { done(it) })
+        }
+        val type = info?.customUIType?.let { runCatching { WatchUIType.getInstance(it) }.getOrNull() }
+        return if (applyStyle(info, type, pos, color)) "El reloj recibió el color. Mira la hora en el reloj."
+        else "El reloj no respondió al cambio de color."
+    }
+
     /** Tamano de la pantalla del reloj (ancho x alto). 240x284 si el reloj no lo dice. */
     suspend fun screenSize(context: Context): Pair<Int, Int> {
         lastSize?.let { return it }
@@ -118,7 +146,14 @@ object WatchFace {
         val cropped = centerCrop(photo, w, h)
 
         return if (runCatching { vp.isJLDevice }.getOrDefault(false)) {
-            sendJL(context, cropped, onProgress)
+            val r = sendJL(context, cropped, onProgress)
+            if (r.contains("✓")) {
+                // El chip JL no recibe color/posicion con la foto: probamos a mandarlos aparte.
+                onProgress("Aplicando posición y color de la hora…")
+                val styled = applyStyle(info, type, pos, color)
+                WatchManager.log("Esfera JL · estilo de la hora: ${if (styled) "el reloj respondió" else "sin respuesta"}")
+            }
+            r
         } else if (runCatching { ui.isSupportChangeCustomUi }.getOrDefault(false) && type != null) {
             sendCustom(context, ui, type, info, cropped, pos, color, onProgress)
         } else {
@@ -199,13 +234,7 @@ object WatchFace {
         }
         // Activa la esfera personalizada con la hora donde elegiste y en el color elegido
         onProgress("Aplicando posición y color de la hora…")
-        val pos2 = if (type.isSupportPosition(pos.sdk)) pos.sdk else (info?.timePosition ?: EWatchUIElementPosition.CENTER_CENTER)
-        await<UIDataCustom>(10_000) { done ->
-            ui.setCustomWacthUi(
-                UICustomSetData(false, pos2, info?.upTimeType ?: EWatchUIElementType.DATE_STYLE_1, info?.downTimeType ?: EWatchUIElementType.STEP, color and 0xFFFFFF),
-                IUIBaseInfoFormCustomListener { done(it) },
-            )
-        }
+        applyStyle(info, type, pos, color)
         WatchManager.log("Esfera con foto (custom) puesta")
         return "¡Esfera con tu foto puesta! ✓"
     }

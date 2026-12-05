@@ -602,6 +602,18 @@ private fun PhotoFaceSection(connected: Boolean) {
                 }
             }
             Hint("La posición y el color se aplican si tu reloj lo permite.")
+            OutlinedButton(
+                onClick = {
+                    busy = true
+                    msg = "Mandando solo el color…"
+                    scope.launch {
+                        msg = WatchManager.exclusive { com.relojv45.app.watch.WatchFace.restyle(context, pos, color) }
+                        busy = false
+                    }
+                },
+                enabled = connected && !busy,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("Cambiar solo color y posición (rápido)") }
             Button(
                 onClick = {
                     photo?.let { bmp ->
