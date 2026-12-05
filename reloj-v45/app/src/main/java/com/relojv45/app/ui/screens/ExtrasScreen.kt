@@ -520,7 +520,7 @@ private fun LabSection(connected: Boolean) {
     }
 
     Section("🧪 Laboratorio: funciones ocultas") {
-        Hint("Tu reloj no anuncia estas funciones, pero puede que las tenga. Pulsa \"Probar\" con el reloj cerca y mira la pantalla del reloj.")
+        Hint("Tu reloj no anuncia estas funciones, pero puede que las tenga. Ahora se envían FORZADAS: la app se salta el bloqueo y le manda la orden directamente al reloj. Pulsa \"Probar\" con el reloj cerca y mira su pantalla.")
         listOf(
             "⏱ Temporizador (1 min)" to suspend { com.relojv45.app.watch.Lab.countdown(60) },
             "🌍 Reloj mundial (Madrid)" to suspend { com.relojv45.app.watch.Lab.worldClock("Madrid", 4) },

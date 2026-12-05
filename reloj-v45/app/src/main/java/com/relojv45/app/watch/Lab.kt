@@ -32,20 +32,40 @@ object Lab {
     private val vp get() = VPOperateManager.getInstance()
     private val noop = com.veepoo.protocol.listener.base.IBleWriteResponse { }
 
-    private suspend fun guarded(name: String, block: suspend () -> String): String {
+    /**
+     * El SDK guarda en sus preferencias que funciones dijo tener el reloj y BLOQUEA en el
+     * propio telefono las que no anuncio: la orden ni siquiera llega al reloj. Para "forzar"
+     * marcamos la funcion como disponible solo durante la prueba y luego la dejamos como estaba.
+     */
+    private suspend fun <T> forcing(vararg keys: String, block: suspend () -> T): T {
+        val ctx = WatchManager.appContextForTasks()
+        val before = keys.associateWith { k -> runCatching { com.veepoo.protocol.shareprence.SpUtil.getBoolean(ctx, k, false) }.getOrDefault(false) }
+        keys.forEach { k -> runCatching { com.veepoo.protocol.shareprence.SpUtil.saveBoolean(ctx, k, true) } }
+        try {
+            return block()
+        } finally {
+            before.forEach { (k, v) -> runCatching { com.veepoo.protocol.shareprence.SpUtil.saveBoolean(ctx, k, v) } }
+        }
+    }
+
+    const val KEY_COUNTDOWN = "is_have_function_countdown"
+    const val KEY_WORLD_CLOCK = "is_have_world_clock"
+    const val KEY_TEXT_IMAGE = "is_support_text_image_push"
+
+    private suspend fun guarded(name: String, vararg force: String, block: suspend () -> String): String {
         if (!WatchManager.isConnected) return "Conecta el reloj primero"
-        val r = runCatching { WatchManager.exclusive { block() } }.getOrElse { "Error: ${it.message}" }
-        WatchManager.log("Laboratorio · $name: $r")
+        val r = runCatching { WatchManager.exclusive { forcing(*force) { block() } } }.getOrElse { "Error: ${it.message}" }
+        WatchManager.log("Laboratorio (forzado) · $name: $r")
         return r
     }
 
     /** Temporizador de 1 minuto que se muestra en el reloj. */
-    suspend fun countdown(seconds: Int = 60) = guarded("Temporizador") {
+    suspend fun countdown(seconds: Int = 60) = guarded("Temporizador", KEY_COUNTDOWN) {
         WatchFace.await<String>(8_000) { done ->
             vp.settingCountDown(noop, CountDownSetting(seconds, true, true), ICountDownListener { d ->
                 done(if (d != null && d.isOprateSuccess) "✅ ¡Funciona! Mira el reloj: temporizador de ${seconds / 60} min" else "❌ El reloj respondió pero no lo aceptó")
             })
-        } ?: "❌ El reloj no respondió: no tiene temporizador"
+        } ?: "❌ Forzado y el reloj no respondió: no tiene temporizador"
     }
 
     private fun worldListener(done: (String) -> Unit) = object : IWorldClockOptListener {
@@ -55,10 +75,10 @@ object Lab {
     }
 
     /** Anade un reloj mundial (zona en cuartos de hora respecto a UTC). */
-    suspend fun worldClock(city: String = "Madrid", quarterHours: Int = 4) = guarded("Reloj mundial") {
+    suspend fun worldClock(city: String = "Madrid", quarterHours: Int = 4) = guarded("Reloj mundial", KEY_WORLD_CLOCK) {
         val read = WatchFace.await<String>(8_000) { done ->
             vp.readWorldClock(-1, BleWriteResponse { }, worldListener(done))
-        } ?: return@guarded "❌ El reloj no respondió: no tiene reloj mundial"
+        } ?: return@guarded "❌ Forzado y el reloj no respondió: no tiene reloj mundial"
         val n = read.removePrefix("read:").toIntOrNull() ?: 0
         val r = WatchFace.await<String>(8_000) { done ->
             vp.addWorldClock(WorldClock(n + 1, quarterHours, city, ""), BleWriteResponse { }, worldListener(done))
@@ -67,14 +87,14 @@ object Lab {
     }
 
     /** Envia un texto largo "push" (distinto de las notificaciones). */
-    suspend fun textPush(text: String = "Hola desde tu app 👋") = guarded("Texto push") {
+    suspend fun textPush(text: String = "Hola desde tu app 👋") = guarded("Texto push", KEY_TEXT_IMAGE) {
         WatchFace.await<String>(8_000) { done ->
             vp.pushTextMsg(text, BleWriteResponse { }, object : ITextMsgPushListener {
                 override fun onTextMsgPushSuccess() = done("✅ ¡Funciona! Mira el reloj")
                 override fun onTextMsgPushFailed() = done("❌ El reloj lo rechazó")
-                override fun onFunctionNotSupport() = done("❌ No compatible")
+                override fun onFunctionNotSupport() = done("❌ El SDK siguió bloqueándolo")
             })
-        } ?: "❌ El reloj no respondió"
+        } ?: "❌ Forzado y el reloj no respondió"
     }
 
     private fun testImage(w: Int, h: Int): Bitmap {
@@ -94,14 +114,17 @@ object Lab {
     }
 
     /** Envia una imagen al reloj como mensaje (si el reloj admite "imagenes en avisos"). */
-    suspend fun imagePush(context: Context, photo: Bitmap? = null) = guarded("Imagen push") {
+    suspend fun imagePush(context: Context, photo: Bitmap? = null) = guarded("Imagen push", KEY_TEXT_IMAGE) {
         val ui = UiUpdateUtil.getInstance()
         runCatching { ui.init(context.applicationContext) }
         val info = WatchFace.await<UIDataImagePush>(8_000) { done ->
             ui.getImagePushUiInfo(IUIBaseInfoFormImagePushListener { done(it) })
-        } ?: return@guarded "❌ El reloj no respondió: no admite imágenes"
-        val w = info.width.takeIf { it > 0 } ?: return@guarded "❌ El reloj dice que no admite imágenes (tamaño 0)"
-        val h = info.height.takeIf { it > 0 } ?: w
+        }
+        // Si el reloj no dice el tamano, usamos el de su pantalla (el mismo de la esfera con foto).
+        val (sw, sh) = WatchFace.screenSize(context)
+        val w = info?.width?.takeIf { it > 0 } ?: sw
+        val h = info?.height?.takeIf { it > 0 } ?: sh
+        WatchManager.log("Laboratorio · imagen: tamaño ${w}x$h (${if (info == null) "el reloj no dijo tamaño" else "dicho por el reloj"})")
         val img = photo?.let { Bitmap.createScaledBitmap(it, w, h, true) } ?: testImage(w, h)
         val f = File(context.cacheDir, "push_${System.currentTimeMillis()}.png")
         withContext(Dispatchers.IO) { f.outputStream().use { img.compress(Bitmap.CompressFormat.PNG, 100, it) } }
@@ -109,7 +132,9 @@ object Lab {
             vp.pushImageMsg(f.absolutePath, object : IImageMsgPushListener {
                 override fun onImageMsgPushSuccess() = done("✅ ¡Funciona! Imagen ${w}x$h enviada al reloj")
                 override fun onImageMsgPushProgress(a: Int, b: Int, progress: Int) {}
-                override fun onImageMsgPushFailed(code: IImageMsgPushListener.ErrorCode?) = done("❌ Falló: $code")
+                override fun onImageMsgPushFailed(code: IImageMsgPushListener.ErrorCode?) = done(
+                    if (code == IImageMsgPushListener.ErrorCode.FUNCTION_NOT_SUPPORT) "❌ El SDK siguió bloqueándolo" else "❌ El reloj lo rechazó: $code"
+                )
             })
         } ?: "❌ El reloj no respondió a tiempo"
     }

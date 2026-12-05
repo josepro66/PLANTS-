@@ -79,6 +79,22 @@ object WatchFace {
      * Envia la foto como esfera. [onProgress] recibe textos de estado.
      * Devuelve un mensaje final para mostrar.
      */
+    @Volatile private var lastSize: Pair<Int, Int>? = null
+
+    /** Tamano de la pantalla del reloj (ancho x alto). 240x284 si el reloj no lo dice. */
+    suspend fun screenSize(context: Context): Pair<Int, Int> {
+        lastSize?.let { return it }
+        val ui = UiUpdateUtil.getInstance()
+        runCatching { ui.init(context.applicationContext) }
+        val info = await<UIDataCustom>(8_000) { done ->
+            ui.getCustomWatchUiInfo(IUIBaseInfoFormCustomListener { done(it) })
+        }
+        val type = info?.customUIType?.let { runCatching { WatchUIType.getInstance(it) }.getOrNull() }
+        val w = type?.bigBitmapWidth?.takeIf { it > 0 } ?: return 240 to 284
+        val h = type.bigBitmapHeight.takeIf { it > 0 } ?: return 240 to 284
+        return (w to h).also { lastSize = it }
+    }
+
     suspend fun send(
         context: Context,
         photo: Bitmap,
@@ -97,6 +113,7 @@ object WatchFace {
         val type = info?.customUIType?.let { runCatching { WatchUIType.getInstance(it) }.getOrNull() }
         val w = type?.bigBitmapWidth?.takeIf { it > 0 } ?: 240
         val h = type?.bigBitmapHeight?.takeIf { it > 0 } ?: 284
+        if (type != null) lastSize = w to h
         WatchManager.log("Pantalla del reloj: ${w}x$h (${info?.customUIType ?: "desconocida"}) · JL=${runCatching { vp.isJLDevice }.getOrDefault(false)}")
         val cropped = centerCrop(photo, w, h)
 
